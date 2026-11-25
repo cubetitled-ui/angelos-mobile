@@ -77,11 +77,17 @@ chain() {
 }
 mapfile -t CHAIN < <(chain)
 if ((${#CHAIN[@]} == 0)); then
-  say "${BIN[$FIRST]} is not installed. It comes from the repositories: sudo pacman -S ${PKG[$FIRST]}" \
-      "${BIN[$FIRST]} не установлен. Он есть в репозиториях: sudo pacman -S ${PKG[$FIRST]}"
-  read -r -p "$(_ 'Install it now? [Y/n] ' 'Поставить сейчас? [Д/н] ')" a || a=n
-  if [[ ! "${a:-y}" =~ ^[yYдД] ]] || ! sudo pacman -S --needed "${PKG[$FIRST]}" || ! command -v "${BIN[$FIRST]}" >/dev/null 2>&1; then
-    say 'Not installed: nothing to open.' 'Не поставился: открывать нечего.'
+  if command -v pacman >/dev/null 2>&1; then
+    say "${BIN[$FIRST]} is not installed. It comes from the repositories: sudo pacman -S ${PKG[$FIRST]}" \
+        "${BIN[$FIRST]} не установлен. Он есть в репозиториях: sudo pacman -S ${PKG[$FIRST]}"
+    read -r -p "$(_ 'Install it now? [Y/n] ' 'Поставить сейчас? [Д/н] ')" a || a=n
+    if [[ ! "${a:-y}" =~ ^[yYдД] ]] || ! sudo pacman -S --needed "${PKG[$FIRST]}" || ! command -v "${BIN[$FIRST]}" >/dev/null 2>&1; then
+      say 'Not installed: nothing to open.' 'Не поставился: открывать нечего.'
+      pause; exit 1
+    fi
+  else
+    say "${BIN[$FIRST]} is not installed. Install Claude Code, Codex CLI, or opencode and sign in first." \
+        "${BIN[$FIRST]} не установлен. Установи Claude Code, Codex CLI или opencode и выполни вход."
     pause; exit 1
   fi
   mapfile -t CHAIN < <(chain)
@@ -131,7 +137,11 @@ say 'Gathering the logs…' 'Собираю журналы…'
 c() { local f="$DIR/context/$1"; shift; timeout 20 "$@" >"$f" 2>&1 || true; }
 c system-journal.txt journalctl -b -p warning -n 300 --no-pager
 c angelos-journal.txt journalctl --user -u angelos.service -b -n 300 --no-pager
-c pacman-log.txt tail -n 200 /var/log/pacman.log
+if [[ -f /var/log/pacman.log ]]; then
+  c pacman-log.txt tail -n 200 /var/log/pacman.log
+elif [[ -f /var/log/apt/history.log ]]; then
+  c apt-log.txt tail -n 200 /var/log/apt/history.log
+fi
 c games.json python3 "$HERE/game-doctor.py" scan
 c hardware.txt sh -c 'uname -srm; grep -h PRETTY_NAME /etc/os-release; echo; lspci -nnk 2>/dev/null | grep -A3 -E "VGA|3D|Display"; echo;
   command -v nvidia-smi >/dev/null && nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv; echo;

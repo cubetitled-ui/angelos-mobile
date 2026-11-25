@@ -106,7 +106,10 @@ _lib = None
 def lib():
     global _lib
     if _lib is None:
-        name = ctypes.util.find_library("hunspell") or next(iter(sorted(glob.glob("/usr/lib*/libhunspell*.so*"))), None)
+        name = ctypes.util.find_library("hunspell") or next(
+            iter(sorted(glob.glob("/usr/lib*/libhunspell*.so*") + glob.glob("/usr/lib/*/libhunspell*.so*"))),
+            None,
+        )
         if not name:
             _lib = False
             return _lib

@@ -40,7 +40,7 @@ CatPage {
         return list;
     }
     function source(r) {
-        return r.source === "pacman" ? r.pkg : r.source === "flatpak" ? "Flatpak" : I18n.t("твой ярлык", "a launcher of yours");
+        return (r.source === "pacman" || r.source === "apt") ? r.pkg : r.source === "flatpak" ? "Flatpak" : I18n.t("твой ярлык", "a launcher of yours");
     }
     CatGroup {
         id: extras

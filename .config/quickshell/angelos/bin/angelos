@@ -111,6 +111,29 @@ shell_env() {
   export ANGELOS_SETTINGS_WARM
   # (QSG_RENDER_LOOP=basic would save another ~40 MB — one render thread — and draw every
   # window at ~60 frames a second whatever the monitor: measured 138 → 63 on 144 Hz. Not set.)
+  # angelos-vram-saver (scripts/upstream-sync/sync.py): on a hybrid machine (NVIDIA + Intel/AMD
+  # iGPU) the shell itself draws on the iGPU through Mesa, the NVIDIA card's memory stays for games
+  # and CUDA. Opt-in, ~/.config/angelos/gpu: igpu | dgpu (default): widgets that mirror windows
+  # (screencopy of dGPU buffers) come out garbled on the iGPU. Apps get the originals back (Shell.childEnv).
+  gpu="$(cat "$CONF_DIR/gpu" 2>/dev/null | tr -cd 'a-z')"
+  igpu=""
+  egl_mesa=""
+  for f in /usr/share/glvnd/egl_vendor.d/50_mesa.json /etc/glvnd/egl_vendor.d/50_mesa.json; do
+    [ -f "$f" ] && egl_mesa="$f" && break
+  done
+  if [ "$gpu" = igpu ] && [ "$mode" != vulkan ] && [ -n "$egl_mesa" ] && [ -e /proc/driver/nvidia/version ]; then
+    for d in /sys/class/drm/renderD*; do
+      case "$(cat "$d/device/vendor" 2>/dev/null)" in
+        0x8086|0x1002) igpu="$(basename "$(readlink -f "$d/device")")"; break ;;
+      esac
+    done
+  fi
+  if [ -n "$igpu" ]; then
+    export ANGELOS_PRE___EGL_VENDOR_LIBRARY_FILENAMES="${__EGL_VENDOR_LIBRARY_FILENAMES:-}" ANGELOS_PRE_DRI_PRIME="${DRI_PRIME:-}"
+    export __EGL_VENDOR_LIBRARY_FILENAMES="$egl_mesa"
+    export DRI_PRIME="pci-$(printf %s "$igpu" | tr ':.' '__')"
+    mode=opengl   # the patched NVIDIA wayland-egl plugin is not for Mesa
+  fi
   case "$mode" in
     vulkan) export QSG_RHI_BACKEND=vulkan ;;
     opengl) ;;

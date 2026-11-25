@@ -27,6 +27,7 @@ REPOS = HERE / "cachyos-repos.sh"
 # the tests stand a fake pacman in and run it unprivileged (pkexec clears the environment, so a
 # real run never sees these)
 PACMAN = os.environ.get("APPS_ROOT_PACMAN", "/usr/bin/pacman")
+APT_GET = os.environ.get("APPS_ROOT_APT", "/usr/bin/apt-get")
 TEST = os.environ.get("APPS_ROOT_TEST") == "1"
 
 
@@ -73,6 +74,12 @@ def allowed(argv, uid=None):
         return []
     if os.path.basename(argv[0]) == "pacman" and all("\n" not in a for a in argv):
         return [PACMAN] + argv[1:]
+    if os.path.basename(argv[0]) == "apt-get" and len(argv) >= 2 and all("\n" not in a for a in argv):
+        sub = next((a for a in argv[1:] if not a.startswith("-")), "")
+        if sub in ("update", "install", "remove", "purge", "autoremove", "clean") and (
+            sub in ("update", "clean", "autoremove") or any(not a.startswith("-") and a != sub for a in argv[1:])
+        ):
+            return [APT_GET] + argv[1:]
     if argv[0] in ("bash", "/bin/bash", "/usr/bin/bash") and len(argv) == 2 and Path(argv[1]).resolve() == REPOS:
         return ["/usr/bin/bash", str(REPOS)]
     # Maintenance (scripts/care.py): these exact forms only
@@ -110,7 +117,9 @@ def serve(conn, uid):
         return
     if cmd[0] == CHSH:
         list_fish()
-    env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin", "LANG": req.get("lang") or "C.UTF-8", "TERM": "dumb"}
+    env = {"PATH": "/usr/local/sbin:/usr/local/bin:/usr/bin:/usr/sbin:/sbin:/bin", "LANG": req.get("lang") or "C.UTF-8", "TERM": "dumb"}
+    if cmd[0] == APT_GET:
+        env["DEBIAN_FRONTEND"] = "noninteractive"
     if TEST:
         env = dict(os.environ, **env)
     p = subprocess.Popen(cmd, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,

@@ -62,8 +62,10 @@ KEEP = {
     "mesa", "pipewire", "pipewire-pulse", "pipewire-alsa", "wireplumber", "xdg-desktop-portal", "xdg-desktop-portal-gtk",
     "xdg-desktop-portal-gnome", "xdg-utils", "xdg-user-dirs", "niri", "quickshell", "sddm", "xwayland-satellite",
     "qt6-base", "qt6-declarative", "qt6-wayland", "python", "fish", "kitty", "git", "grim", "slurp", "wl-clipboard",
+    "dpkg", "apt", "base-files", "libc6", "init", "systemd-sysv", "ubuntu-minimal", "ubuntu-standard", "ubuntu-desktop",
+    "gdm3", "xwayland", "python3",
 }
-KEEP_RX = re.compile(r"^(linux(-|$)|nvidia|lib32-nvidia|.*-firmware$|cachyos-(hooks|settings|rate-mirrors))")
+KEEP_RX = re.compile(r"^(linux(-|$)|nvidia|lib32-nvidia|libnvidia-|.*-firmware$|cachyos-(hooks|settings|rate-mirrors)|xserver-xorg)")
 
 
 def t(ru, en):
@@ -76,6 +78,13 @@ def run(cmd, **kw):
         return subprocess.run(cmd, capture_output=True, text=True, env=dict(os.environ, LC_ALL="C"), **kw)
     except OSError:
         return subprocess.CompletedProcess(cmd, 127, "", "")
+
+
+_ORIG_RUN = run
+
+
+def use_apt():
+    return bool(shutil.which("dpkg-query") and not shutil.which("pacman") and run is _ORIG_RUN)
 
 
 def installer():
@@ -118,6 +127,13 @@ def package_info(names):
     out = {}
     if not names:
         return out
+    if use_apt():
+        for line in run(["dpkg-query", "-W", "-f=${Package}\t${Installed-Size}\t${Status}\n", *sorted(set(names))]).stdout.splitlines():
+            parts = line.split("\t")
+            if len(parts) >= 3 and "install ok installed" in parts[2]:
+                sz = int(parts[1]) * 1024 if parts[1].strip().isdigit() else 0
+                out[parts[0]] = {"size": sz, "needed": [], "reason": "explicit"}
+        return out
     cur = None
     for line in run(["pacman", "-Qi", *sorted(set(names))]).stdout.splitlines():
         key, _, val = line.partition(":")
@@ -136,9 +152,18 @@ def package_info(names):
 
 
 def owners(files):
-    """{path: package} for files a package owns (one pacman call)"""
+    """{path: package} for files a package owns (one query)"""
     out = {}
     if not files:
+        return out
+    if use_apt():
+        for line in run(["dpkg", "-S", *files]).stdout.splitlines():
+            if ":" in line:
+                left, path = line.rsplit(":", 1)
+                pkg = left.split(",")[0].split(":")[0].strip()
+                path = path.strip()
+                if pkg and path:
+                    out[path] = pkg
         return out
     for line in run(["pacman", "-Qo", *files]).stdout.splitlines():
         m = re.match(r"(.+) is owned by (\S+) \S+$", line)
@@ -204,7 +229,7 @@ def catalog_by_package():
     except (OSError, ValueError, KeyError):
         return out
     for a in apps:
-        for key in ("pacman", "aur", "flatpak"):
+        for key in ("apt", "pacman", "aur", "flatpak"):
             v = a.get(key)
             for n in ([v] if isinstance(v, str) else v or []):
                 out.setdefault(n, a["id"])
@@ -228,8 +253,9 @@ def listing(repo=""):
                                          "size": 0, "keep": "", "needed": [], "catalog": cat.get(app, "")})
         elif str(f) in own:
             pkg = own[str(f)]
-            item = "pacman:" + pkg
-            row = rows.setdefault(item, {"item": item, "names": [], "icon": e.get("Icon", ""), "source": "pacman", "pkg": pkg,
+            src = "apt" if use_apt() else "pacman"
+            item = src + ":" + pkg
+            row = rows.setdefault(item, {"item": item, "names": [], "icon": e.get("Icon", ""), "source": src, "pkg": pkg,
                                          "size": 0, "keep": kept(pkg, base), "needed": [], "catalog": cat.get(pkg, "")})
         elif mine in f.parents:
             item = "local:" + str(f)
@@ -239,9 +265,9 @@ def listing(repo=""):
             continue     # a launcher nobody owns, outside the user's folder: not ours to remove
         if name not in row["names"]:
             row["names"].append(name)
-    info = package_info([r["pkg"] for r in rows.values() if r["source"] == "pacman"])
+    info = package_info([r["pkg"] for r in rows.values() if r["source"] in ("pacman", "apt")])
     for r in rows.values():
-        if r["source"] == "pacman":
+        if r["source"] in ("pacman", "apt"):
             i = info.get(r["pkg"], {})
             r["size"], r["needed"] = i.get("size", 0), i.get("needed", [])
     if any(r["source"] == "flatpak" for r in rows.values()):
@@ -256,7 +282,7 @@ def listing(repo=""):
 
 def split(items):
     """ITEMs by kind; anything else is refused"""
-    out = {"pacman": [], "flatpak": [], "flatpak-system": [], "local": []}
+    out = {"pacman": [], "apt": [], "flatpak": [], "flatpak-system": [], "local": []}
     for it in items:
         kind, _, val = it.partition(":")
         if kind not in out or not val or (kind != "local" and not re.fullmatch(r"[A-Za-z0-9@._+-]+", val)):
@@ -273,9 +299,22 @@ def split(items):
 def plan(items, flags=("-Rs",), base=()):
     want = split(items)
     remove, refused = [], ""
-    mine = [p for p in want["pacman"] if kept(p, base)]
+    mine = [p for p in want["pacman"] + want["apt"] if kept(p, base)]
     if mine:
         refused = t("это не удаляется — ", "this stays — ") + ", ".join(f"{p}: {kept(p, base)}" for p in mine)
+    elif want["apt"]:
+        r = run(["apt-get", "-s", "purge", "--auto-remove", *want["apt"]])
+        if r.returncode:
+            err = [l for l in (r.stderr + "\n" + r.stdout).splitlines() if l.startswith("E: ")]
+            refused = "; ".join(err[:4]) or t("apt отказал", "apt refused")
+        else:
+            remv = [m.group(1).split(":")[0] for l in r.stdout.splitlines() for m in [re.match(r"^Remv (\S+)", l)] if m]
+            info = package_info(remv)
+            for name in remv:
+                remove.append({"name": name, "size": info.get(name, {}).get("size", 0)})
+            bad = [x["name"] for x in remove if kept(x["name"], base)]
+            if bad:
+                refused = t("вместе с этим ушла бы часть системы: ", "a part of the system would go with it: ") + ", ".join(bad)
     elif want["pacman"]:
         r = run(["pacman", *flags, "--print", "--print-format", "%n %s", *want["pacman"]])
         if r.returncode:
@@ -310,6 +349,8 @@ def trash(path):
 
 
 def installed(pkg):
+    if use_apt():
+        return "install ok installed" in run(["dpkg-query", "-W", "-f=${Status}", pkg]).stdout
     return run(["pacman", "-Q", pkg]).returncode == 0
 
 
@@ -347,13 +388,16 @@ def remove(items, base=()):
     def body(ai):
         ok, failed = [], []
         n = 0
-        for kind in ("pacman", "flatpak", "flatpak-system", "local"):
+        for kind in ("pacman", "apt", "flatpak", "flatpak-system", "local"):
             for val in want[kind]:
                 item = f"{kind}:{val}"
                 ev("item", id=item, state="start", n=n, of=len(items))
                 say(t(f"удаляю {val}", f"removing {val}"))
                 if kind == "pacman":
                     subprocess.run(ai.root("pacman", "-Rs", "--noconfirm", val))
+                    gone = not installed(val)
+                elif kind == "apt":
+                    subprocess.run(ai.root("apt-get", "purge", "-y", val))
                     gone = not installed(val)
                 elif kind == "local":
                     trash(val)
@@ -367,10 +411,15 @@ def remove(items, base=()):
                 ev("item", id=item, state="done" if gone else "fail", n=n, of=len(items))
         ev("done", ok=ok, failed=failed)
         return 1 if failed else 0
-    return with_root(bool(want["pacman"]), body)
+    return with_root(bool(want["pacman"] or want["apt"]), body)
 
 
 def orphans():
+    if use_apt():
+        names = [m.group(1).split(":")[0] for l in run(["apt-get", "-s", "autoremove"]).stdout.splitlines()
+                 for m in [re.match(r"^Remv (\S+)", l)] if m]
+        info = package_info(names)
+        return [{"name": n, "size": info.get(n, {}).get("size", 0)} for n in names if not kept(n)]
     names = run(["pacman", "-Qdtq"]).stdout.split()
     info = package_info(names)
     return [{"name": n, "size": info.get(n, {}).get("size", 0)} for n in names if not kept(n)]
@@ -378,9 +427,10 @@ def orphans():
 
 def cache_size():
     total = files = 0
+    cache_dir = Path("/var/cache/apt/archives") if use_apt() else CACHE
     try:
-        for f in os.scandir(CACHE):
-            if f.is_file(follow_symlinks=False):
+        for f in os.scandir(cache_dir):
+            if f.is_file(follow_symlinks=False) and (not use_apt() or f.name.endswith(".deb")):
                 total += f.stat(follow_symlinks=False).st_size
                 files += 1
     except OSError:
@@ -398,8 +448,12 @@ def cleanup_status():
 def cleanup(what):
     what = [w for w in what if w in ("orphans", "cache", "flatpak")]
     orph = [o["name"] for o in orphans()] if "orphans" in what else []
+    apt_mode = use_apt()
     # with what only they needed (-s) — unless a part of the system would go along: then they alone
-    deep = plan(["pacman:" + n for n in orph], flags=("-Rns",)) if orph else {"remove": [], "refused": ""}
+    if apt_mode:
+        deep = {"remove": [{"name": n, "size": 0} for n in orph], "refused": ""}
+    else:
+        deep = plan(["pacman:" + n for n in orph], flags=("-Rns",)) if orph else {"remove": [], "refused": ""}
     flags = ("-Rn",) if deep["refused"] else ("-Rns",)
     ev("plan", items=[{"id": w} for w in what], remove=deep["remove"] if not deep["refused"] else [{"name": n, "size": 0} for n in orph])
 
@@ -411,11 +465,16 @@ def cleanup(what):
                 good = True
                 if orph:
                     say(t("удаляю пакеты, которые больше никому не нужны: ", "removing packages nothing needs any more: ") + " ".join(orph))
-                    good = subprocess.run(ai.root("pacman", *flags, "--noconfirm", *orph)).returncode == 0
+                    cmd = ai.root("apt-get", "autoremove", "-y") if apt_mode else ai.root("pacman", *flags, "--noconfirm", *orph)
+                    good = subprocess.run(cmd).returncode == 0
             elif w == "cache":
-                say(t("чищу кэш загрузок pacman (пакеты установленных версий остаются)",
-                      "cleaning pacman's download cache (the packages of the installed versions stay)"))
-                good = subprocess.run(ai.root("pacman", "-Sc", "--noconfirm")).returncode == 0
+                if apt_mode:
+                    say(t("чищу кэш загрузок apt", "cleaning apt's download cache"))
+                    good = subprocess.run(ai.root("apt-get", "clean")).returncode == 0
+                else:
+                    say(t("чищу кэш загрузок pacman (пакеты установленных версий остаются)",
+                          "cleaning pacman's download cache (the packages of the installed versions stay)"))
+                    good = subprocess.run(ai.root("pacman", "-Sc", "--noconfirm")).returncode == 0
             else:
                 say(t("убираю неиспользуемые части Flatpak", "removing Flatpak's unused runtimes"))
                 good = subprocess.run(["flatpak", "uninstall", "--user", "--unused", "-y", "--noninteractive"]).returncode == 0
@@ -508,18 +567,20 @@ def bloat_status():
     out = []
     catalog_rows = []
     if any(g.get("catalog") for g in groups):
-        catalog_rows = [r for r in listing().get("apps", []) if r.get("catalog") and r["source"] in ("pacman", "flatpak", "flatpak-system")
+        catalog_rows = [r for r in listing().get("apps", []) if r.get("catalog") and r["source"] in ("pacman", "apt", "flatpak", "flatpak-system")
                         and r["pkg"] not in names]
         browser = default_browser_pkg()
         if browser:
             use[browser] = t("это браузер по умолчанию", "it is the default browser")
-        cat_pkgs = {r["pkg"] for r in catalog_rows if r["source"] == "pacman"}
+        cat_pkgs = {r["pkg"] for r in catalog_rows if r["source"] in ("pacman", "apt")}
         every |= cat_pkgs
+    apt_mode = use_apt()
+    pkg_prefix = "apt:" if apt_mode else "pacman:"
     for g in groups:
         items = []
         if g.get("catalog"):
             for r in catalog_rows:
-                if r["source"] == "pacman" and r["pkg"] in every - set(names):
+                if r["source"] in ("pacman", "apt") and r["pkg"] in every - set(names):
                     others = [n for n in r.get("needed", []) if n not in every]
                 else:
                     others = []
@@ -540,7 +601,7 @@ def bloat_status():
                 locked = use.get(pkg) or (t("нужна для: ", "needed by: ") + ", ".join(others[:3]) if others else "")
                 if not locked and (pkg in KEEP or KEEP_RX.match(pkg)):
                     locked = t("часть системы", "a part of the system")
-                items.append({"item": "pacman:" + pkg, "pkg": pkg, "name": pkg, "note": t(note_ru, note_en),
+                items.append({"item": pkg_prefix + pkg, "pkg": pkg, "name": pkg, "note": t(note_ru, note_en),
                               "size": info[pkg]["size"], "locked": locked, "catalog": ""})
         if items:
             out.append({"id": g["id"], "title": t(g["ru"], g["en"]), "hint": t(g.get("hintRu", ""), g.get("hintEn", "")),
@@ -559,32 +620,44 @@ def bloat(items):
         if it not in allowed or allowed[it]["locked"]:
             skipped.append({"id": it, "why": allowed.get(it, {}).get("locked") or t("не из списка лишнего", "not one of the extras")})
     skip_ids = {s["id"] for s in skipped}
-    pkgs = [p for p in want["pacman"] if "pacman:" + p not in skip_ids]
+    apt_mode = use_apt()
+    pkgs = [p for p in (want["apt"] if apt_mode else want["pacman"]) if f"{'apt' if apt_mode else 'pacman'}:{p}" not in skip_ids]
     flats = [(k, v) for k in ("flatpak", "flatpak-system") for v in want[k] if f"{k}:{v}" not in skip_ids]
     # pacman refuses the whole transaction for one package something else needs: leave those out
     plan_rows = []
-    for _ in range(len(pkgs) + 1):
-        if not pkgs:
-            break
-        r = run(["pacman", "-Rs", "--print", "--print-format", "%n %s", *pkgs])
-        if r.returncode == 0:
-            plan_rows = [{"name": l.split(" ", 1)[0], "size": int(l.split(" ", 1)[1]) if l.split(" ", 1)[1:] and l.split(" ", 1)[1].isdigit() else 0}
-                         for l in r.stdout.splitlines() if l.strip()]
-            bad = [x["name"] for x in plan_rows if kept(x["name"])]
-            if not bad:
+    if apt_mode and pkgs:
+        p_res = plan(["apt:" + p for p in pkgs])
+        if p_res.get("refused"):
+            for p in list(pkgs):
+                one = plan(["apt:" + p])
+                if one.get("refused"):
+                    skipped.append({"id": "apt:" + p, "why": one["refused"]})
+                    pkgs.remove(p)
+            p_res = plan(["apt:" + p for p in pkgs]) if pkgs else {"remove": []}
+        plan_rows = p_res.get("remove", [])
+    elif pkgs:
+        for _ in range(len(pkgs) + 1):
+            if not pkgs:
                 break
-            drop = set(bad)
-        else:
-            text = r.stdout + "\n" + r.stderr
-            drop = set(re.findall(r"removing (\S+) breaks dependency", text)) | set(re.findall(r"target not found: (\S+)", text))
-            if not drop & set(pkgs):
-                skipped += [{"id": "pacman:" + p, "why": t("pacman отказал", "pacman refused")} for p in pkgs]
-                pkgs = []
-                break
-        for p in drop & set(pkgs):
-            skipped.append({"id": "pacman:" + p, "why": t("её не отпускает другая программа", "another program still needs it")})
-        pkgs = [p for p in pkgs if p not in drop]
-        plan_rows = []
+            r = run(["pacman", "-Rs", "--print", "--print-format", "%n %s", *pkgs])
+            if r.returncode == 0:
+                plan_rows = [{"name": l.split(" ", 1)[0], "size": int(l.split(" ", 1)[1]) if l.split(" ", 1)[1:] and l.split(" ", 1)[1].isdigit() else 0}
+                             for l in r.stdout.splitlines() if l.strip()]
+                bad = [x["name"] for x in plan_rows if kept(x["name"])]
+                if not bad:
+                    break
+                drop = set(bad)
+            else:
+                text = r.stdout + "\n" + r.stderr
+                drop = set(re.findall(r"removing (\S+) breaks dependency", text)) | set(re.findall(r"target not found: (\S+)", text))
+                if not drop & set(pkgs):
+                    skipped += [{"id": "pacman:" + p, "why": t("pacman отказал", "pacman refused")} for p in pkgs]
+                    pkgs = []
+                    break
+            for p in drop & set(pkgs):
+                skipped.append({"id": "pacman:" + p, "why": t("её не отпускает другая программа", "another program still needs it")})
+            pkgs = [p for p in pkgs if p not in drop]
+            plan_rows = []
     total = len(plan_rows) + len(flats)
     ev("plan", items=[{"id": it} for it in items], remove=plan_rows + [{"name": v, "size": 0} for _, v in flats],
        size=sum(x["size"] for x in plan_rows), skipped=skipped, total=total)
@@ -599,23 +672,25 @@ def bloat(items):
         n = 0
         if pkgs:
             ev("step", text=t("удаляю пакеты…", "removing the packages…"))
-            p = subprocess.Popen(ai.root("pacman", "-Rs", "--noconfirm", *pkgs), stdout=subprocess.PIPE,
+            cmd = ai.root("apt-get", "purge", "-y", *pkgs) if apt_mode else ai.root("pacman", "-Rs", "--noconfirm", *pkgs)
+            p = subprocess.Popen(cmd, stdout=subprocess.PIPE,
                                  stderr=subprocess.STDOUT, text=True, env=dict(os.environ, LC_ALL="C"))
             for line in p.stdout:
                 line = line.rstrip()
                 # without a terminal pacman says "removing btop..." (with one: "(3/12) removing btop")
-                m = re.match(r"(?:\(\s*\d+/\d+\)\s+)?removing (\S+?)(?:\.\.\.)?(?:\s|$)", line)
+                m = re.match(r"(?:\(\s*\d+/\d+\)\s+)?removing (\S+?)(?:\.\.\.)?(?:\s|$)", line, re.I)
                 if m:
-                    ev("item", id="pacman:" + m.group(1), state="start", n=n, of=total)
+                    ev("item", id=("apt:" if apt_mode else "pacman:") + m.group(1), state="start", n=n, of=total)
                     say(t(f"удаляю {m.group(1)}", f"removing {m.group(1)}"))
                     n = min(n + 1, len(plan_rows))
                 elif line:
                     print(line, flush=True)
             p.wait()
             n = len(plan_rows)
+            prefix = "apt:" if apt_mode else "pacman:"
             for x in pkgs:
-                (failed if installed(x) else ok).append("pacman:" + x)
-            ev("item", id="pacman", state="done", n=n, of=total)
+                (failed if installed(x) else ok).append(prefix + x)
+            ev("item", id="apt" if apt_mode else "pacman", state="done", n=n, of=total)
         for kind, val in flats:
             item = f"{kind}:{val}"
             ev("item", id=item, state="start", n=n, of=total)
@@ -626,7 +701,7 @@ def bloat(items):
             n += 1
             (ok if gone else failed).append(item)
             ev("item", id=item, state="done" if gone else "fail", n=n, of=total)
-        gone_pkgs = [i.split(":", 1)[1] for i in ok if i.startswith("pacman:")]
+        gone_pkgs = [i.split(":", 1)[1] for i in ok if i.startswith(("pacman:", "apt:"))]
         cats = [allowed[i]["catalog"] for i in ok if allowed.get(i, {}).get("catalog")]
         remember_removed(gone_pkgs, cats)
         ev("done", ok=ok, failed=failed, skipped=skipped)

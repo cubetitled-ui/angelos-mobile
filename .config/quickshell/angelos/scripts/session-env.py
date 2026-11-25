@@ -55,7 +55,7 @@ def read(src):
 def clean(env):
     # bin/angelos remembers the originals of what it changes for the shell
     for key in ("QT_PLUGIN_PATH", "QSG_RHI_BACKEND", "QT_QPA_PLATFORMTHEME", "QT_WAYLAND_DISABLE_WINDOWDECORATION",
-                "MALLOC_CONF"):
+                "MALLOC_CONF", "__EGL_VENDOR_LIBRARY_FILENAMES", "DRI_PRIME"):  # angelos-vram-saver
         pre = "ANGELOS_PRE_" + key
         if pre in env:
             if env[pre]:

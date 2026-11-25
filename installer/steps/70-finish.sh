@@ -74,9 +74,12 @@ summary() {
     say "$(_ "Your changes kept in $N_PARKED config file(s); their new versions: ${PARKED_DIR/#$HOME_DIR/\~}/ (OVERWRITE_CONFIGS=1 replaces them, with a backup)" \
              "Твои изменения сохранены в $N_PARKED файл(ах) конфигов; их новые версии: ${PARKED_DIR/#$HOME_DIR/\~}/ (OVERWRITE_CONFIGS=1 заменит их, с бэкапом)")"
   fi
-  ((${#PKG_FAILED[@]} == 0)) ||
-    warn "$(_ "Packages that did not install: ${PKG_FAILED[*]}  →  sudo pacman -S ${PKG_FAILED[*]}" \
-              "Не поставились пакеты: ${PKG_FAILED[*]}  →  sudo pacman -S ${PKG_FAILED[*]}")"
+  if ((${#PKG_FAILED[@]} > 0)); then
+    local pkg_hint="sudo pacman -S"
+    command -v pacman >/dev/null 2>&1 || pkg_hint="sudo apt install"
+    warn "$(_ "Packages that did not install: ${PKG_FAILED[*]}  →  $pkg_hint ${PKG_FAILED[*]}" \
+              "Не поставились пакеты: ${PKG_FAILED[*]}  →  $pkg_hint ${PKG_FAILED[*]}")"
+  fi
   say "$(_ 'Keyboard' 'Клавиатура'): ${KB_LAYOUTS}${KB_OPTIONS:+  ($KB_OPTIONS)} — $(_ 'layouts, monitors and the look: Settings (Mod+S)' 'раскладки, мониторы и вид: Настройки (Mod+S)')"
   if [[ "$SDDM_STATUS" != skipped ]]; then
     say "$(_ "Login screen: SDDM + $SDDM_THEME ($SDDM_STATUS); it appears after a reboot" \

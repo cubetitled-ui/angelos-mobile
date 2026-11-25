@@ -189,15 +189,23 @@ def wanted():
 def scan():
     checks = []
     pacman = shutil.which("pacman") is not None
-    try:
-        conf = Path("/etc/pacman.conf").read_text(errors="replace")
-    except OSError:
-        conf = ""
-    if re.search(r"^\[multilib\]\s*$", conf, re.M):
-        checks.append(check("multilib", "ok", "Репозиторий multilib подключён", "The multilib repository is on"))
-    else:
-        checks.append(check("multilib", "bad", "Нет репозитория multilib: Steam и 32-битные драйверы не поставятся",
-                            "No multilib repository: Steam and the 32-bit drivers can't install"))
+    if pacman:
+        try:
+            conf = Path("/etc/pacman.conf").read_text(errors="replace")
+        except OSError:
+            conf = ""
+        if re.search(r"^\[multilib\]\s*$", conf, re.M):
+            checks.append(check("multilib", "ok", "Репозиторий multilib подключён", "The multilib repository is on"))
+        else:
+            checks.append(check("multilib", "bad", "Нет репозитория multilib: Steam и 32-битные драйверы не поставятся",
+                                "No multilib repository: Steam and the 32-bit drivers can't install"))
+    elif shutil.which("dpkg"):
+        arches = run(["dpkg", "--print-foreign-architectures"]).stdout.split()
+        if "i386" in arches:
+            checks.append(check("multilib", "ok", "Архитектура i386 подключена (32-бит для Steam)", "i386 multiarch is enabled (32-bit for Steam)"))
+        else:
+            checks.append(check("multilib", "info", "Нет архитектуры i386 (sudo dpkg --add-architecture i386 для Steam)",
+                                "i386 multiarch is off (sudo dpkg --add-architecture i386 for Steam)"))
     vendors = set()
     for v in Path("/sys/class/drm").glob("card[0-9]*/device/vendor"):
         try:
@@ -234,8 +242,15 @@ def scan():
                 checks.append(check(pkg, "ok", ru + " стоит", en + " is installed"))
             else:
                 checks.append(check(pkg, "info", "Нет " + ru, "No " + en))
+    else:
+        for bin_name, cid, ru, en in (("gamemoderun", "gamemode", "gamemode (ускорение на время игры)", "gamemode (a boost while a game runs)"),
+                                      ("mangohud", "mangohud", "MangoHud (счётчик кадров)", "MangoHud (the frame counter)")):
+            if shutil.which(bin_name):
+                checks.append(check(cid, "ok", ru + " стоит", en + " is installed"))
+            else:
+                checks.append(check(cid, "info", "Нет " + ru, "No " + en))
     roots = steam_roots()
-    if roots or (pacman and installed("steam")):
+    if roots or (pacman and installed("steam")) or shutil.which("steam"):
         checks.append(check("steam", "ok", "Steam стоит", "Steam is installed"))
     else:
         checks.append(check("steam", "warn", "Steam не установлен", "Steam is not installed"))

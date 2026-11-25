@@ -132,6 +132,8 @@ _DPKG_INSTALLED = None
 
 
 def is_debian_like():
+    if os.environ.get("APPS_ROOT_TEST") == "1" or os.environ.get("APPS_ROOT_PACMAN"):
+        return False
     return bool(shutil.which("apt-get") and not shutil.which("pacman"))
 
 
@@ -371,13 +373,19 @@ def fish_packages(repo):
 def make_fish_login(repo):
     """the author's fish: its packages, then the login shell (sudo is fresh: no second password;
     in the shell's window the admin helper does both, scripts/apps-root.py)"""
-    want = fish_packages(repo)
-    missing = [p for p in (run(["pacman", "-T", *want]).stdout.split() if shutil.which("pacman") else []) if pacman_has(p)]
     helper = bool(os.environ.get("ANGELOS_ROOT_SOCK"))
-    if missing:
-        say("fish: " + " ".join(missing))
-        if subprocess.run(root("pacman", "-Syu", "--needed", *(["--noconfirm"] if EVENTS else []), *missing)).returncode:
-            return 1
+    if is_debian_like():
+        if not shutil.which("fish"):
+            say("fish")
+            if subprocess.run(root("apt-get", "install", "-y", "fish")).returncode:
+                return 1
+    else:
+        want = fish_packages(repo)
+        missing = [p for p in (run(["pacman", "-T", *want]).stdout.split() if shutil.which("pacman") else []) if pacman_has(p)]
+        if missing:
+            say("fish: " + " ".join(missing))
+            if subprocess.run(root("pacman", "-Syu", "--needed", *(["--noconfirm"] if EVENTS else []), *missing)).returncode:
+                return 1
     # the helper takes /usr/bin/fish only, and lists it in /etc/shells itself
     fish = "/usr/bin/fish" if helper else shutil.which("fish") or "/usr/bin/fish"
     if not Path(fish).exists():
@@ -465,9 +473,14 @@ def sync_events(repo, take=None):
                       "run": lambda: make_fish_login(repo) == 0})
     for name in p["packages"]:
         if "pkg:" + name in take:
-            extra.append({"id": "pkg:" + name, "ru": name, "en": name, "icon": "package",
-                          "run": lambda name=name: (subprocess.run(root("pacman", "-S", "--needed", "--noconfirm", name)),
-                                                    pacman_installed([name]))[1]})
+            if is_debian_like():
+                extra.append({"id": "pkg:" + name, "ru": name, "en": name, "icon": "package",
+                              "run": lambda name=name: (subprocess.run(root("apt-get", "install", "-y", name)),
+                                                        apt_installed([name]))[1]})
+            else:
+                extra.append({"id": "pkg:" + name, "ru": name, "en": name, "icon": "package",
+                              "run": lambda name=name: (subprocess.run(root("pacman", "-S", "--needed", "--noconfirm", name)),
+                                                        pacman_installed([name]))[1]})
     rc = install([i for i in take if i in offered], wait=False, events=True, extra=extra)
     if rc == 0:
         ack(repo, offered)
@@ -626,9 +639,21 @@ def archive_install(a):
     if not target:
         say(t(f"для {os.uname().machine} у {g['repo']} нет сборки", f"{g['repo']} has no build for {os.uname().machine}"))
         return False
-    missing = [p for p in g.get("deps", []) if not pacman_installed([p])]
-    if missing:
-        subprocess.run(root("pacman", "-S", "--needed", "--noconfirm", *missing))
+    if is_debian_like():
+        apt_dep_map = {
+            "bubblewrap": "bubblewrap", "ffmpeg": "ffmpeg", "ffmpegthumbnailer": "ffmpegthumbnailer",
+            "fontconfig": "fontconfig", "gst-libav": "gstreamer1.0-libav",
+            "gst-plugins-base": "gstreamer1.0-plugins-base", "gst-plugins-good": "gstreamer1.0-plugins-good",
+            "gtk4": "libgtk-4-1", "gtksourceview5": "libgtksourceview-5-0", "gvfs": "gvfs",
+            "poppler-glib": "libpoppler-glib8",
+        }
+        apt_deps = [apt_dep_map[p] for p in g.get("deps", []) if p in apt_dep_map and apt_has(apt_dep_map[p]) and not apt_installed([apt_dep_map[p]])]
+        if apt_deps:
+            subprocess.run(root("apt-get", "install", "-y", *apt_deps))
+    else:
+        missing = [p for p in g.get("deps", []) if not pacman_installed([p])]
+        if missing:
+            subprocess.run(root("pacman", "-S", "--needed", "--noconfirm", *missing))
     try:
         with urllib.request.urlopen(f"https://api.github.com/repos/{g['repo']}/releases/latest", timeout=30) as r:
             assets = {x["name"]: x["browser_download_url"] for x in json.load(r).get("assets", [])}
@@ -897,7 +922,7 @@ def install(ids, wait=True, browser="", events=False, extra=()):
     if have:
         say(t("уже стоят: ", "installed already: ") + ", ".join(have))
     helper = None
-    if events and (extra or any(v in ("pacman", "aur", "github") or not shutil.which("flatpak") for _, v in todo)):
+    if events and (extra or any(v in ("apt", "pacman", "aur", "github") or not shutil.which("flatpak") for _, v in todo)):
         ev("auth")
         say(t("нужен пароль администратора — один раз на всю установку",
               "the admin password, once for the whole install"))

@@ -267,8 +267,8 @@ if [[ -n "$(git status --porcelain)" ]]; then
   fail_early local-changes "$(_ "the repository folder has edits of its own ($n files, listed above): the update would lose them, so it did not start. Commit or put them aside (git -C \"$REPO\" stash -u), or drop them, then update again" \
                                 "в папке репозитория свои правки ($n файлов, список выше): обновление их бы потеряло, поэтому не начиналось. Закоммить или отложи их (git -C \"$REPO\" stash -u) либо откати, потом обнови снова")" 3
 fi
-command -v python3 >/dev/null || fail_early snapshot "$(_ "python3 is missing: the snapshot can't be taken, the update did not start (sudo pacman -S python)" \
-                                                          "python3 не найден: снимок конфигов сделать нельзя, обновление не начато (sudo pacman -S python)")" 5
+command -v python3 >/dev/null || fail_early snapshot "$(_ "python3 is missing: the snapshot can't be taken, the update did not start" \
+                                                          "python3 не найден: снимок конфигов сделать нельзя, обновление не начато")" 5
 
 branch="$(git rev-parse --abbrev-ref HEAD)"
 say "git fetch ($branch)"

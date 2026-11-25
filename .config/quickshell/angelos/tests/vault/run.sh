@@ -18,7 +18,7 @@ if [[ ! -x /usr/bin/quickshell && -x "$HOME/.local/opt/quickshell/usr/bin/quicks
   QML="$HOME/.local/opt/quickshell/usr/lib/qt6/qml${QML:+:$QML}"
 fi
 [[ -x "$QS" ]] || { echo "quickshell not found"; exit 77; }
-python3 -c 'import ctypes.util, sys; sys.exit(0 if ctypes.util.find_library("hunspell") else 1)' || { echo "no libhunspell"; exit 77; }
+python3 -c 'import ctypes.util, glob, sys; sys.exit(0 if (ctypes.util.find_library("hunspell") or glob.glob("/usr/lib*/libhunspell*.so*") or glob.glob("/usr/lib/*/libhunspell*.so*")) else 1)' || { echo "no libhunspell"; exit 77; }
 
 # a short runtime dir: Quickshell's IPC socket path must fit in 108 bytes
 T="$(mktemp -d /tmp/aos-vault.XXXXXX)"

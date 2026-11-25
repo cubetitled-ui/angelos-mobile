@@ -143,10 +143,20 @@ def trash_old():
 
 
 def pacman_cache():
-    """bytes paccache would free: older versions (keep 2) and packages not installed any more"""
-    total = 0
+    """bytes paccache (or apt cache on Debian/Ubuntu) would free"""
     if not shutil.which("paccache"):
+        if shutil.which("apt-get") and not shutil.which("pacman"):
+            apt_dir = Path("/var/cache/apt/archives")
+            total = 0
+            try:
+                for f in os.scandir(apt_dir):
+                    if f.name.endswith(".deb") and f.is_file(follow_symlinks=False):
+                        total += f.stat(follow_symlinks=False).st_size
+            except OSError:
+                return 0
+            return total
         return None
+    total = 0
     for args in (["-dk2"], ["-duk0"]):
         r = run(["paccache", *args, "-v"], timeout=60)
         m = re.search(r"disk space saved:\s*([\d.]+)\s*([KMGT]?i?B)", r.stdout + r.stderr)
@@ -272,13 +282,14 @@ def scan():
     check("failed", "warn" if failed else "ok",
           ("Упавшие службы: " + ", ".join(failed[:5]) + ("…" if len(failed) > 5 else "")) if failed else "Все службы работают",
           ("Failed services: " + ", ".join(failed[:5]) + ("…" if len(failed) > 5 else "")) if failed else "All services are running", "failed")
-    # .pacnew
-    pacnew = []
-    for dirpath, _, files in os.walk("/etc", onerror=lambda e: None):
-        pacnew += [os.path.join(dirpath, n) for n in files if n.endswith((".pacnew", ".pacsave"))]
-    check("pacnew", "info" if pacnew else "ok",
-          ("Новые версии настроек ждут сравнения (.pacnew): %d" % len(pacnew)) if pacnew else "Нет непросмотренных .pacnew",
-          ("New config versions wait to be merged (.pacnew): %d" % len(pacnew)) if pacnew else "No .pacnew files waiting", "pacnew")
+    # .pacnew (Arch only)
+    if shutil.which("pacman"):
+        pacnew = []
+        for dirpath, _, files in os.walk("/etc", onerror=lambda e: None):
+            pacnew += [os.path.join(dirpath, n) for n in files if n.endswith((".pacnew", ".pacsave"))]
+        check("pacnew", "info" if pacnew else "ok",
+              ("Новые версии настроек ждут сравнения (.pacnew): %d" % len(pacnew)) if pacnew else "Нет непросмотренных .pacnew",
+              ("New config versions wait to be merged (.pacnew): %d" % len(pacnew)) if pacnew else "No .pacnew files waiting", "pacnew")
     # errors since boot
     errs = len(run(["journalctl", "-p", "3", "-b", "-q", "--no-pager", "-o", "cat"], timeout=20).stdout.splitlines())
     check("errors", "info" if errs > 50 else "ok", "Ошибок в журнале с загрузки: %d" % errs, "Errors in the journal since boot: %d" % errs, "errors")
@@ -365,17 +376,23 @@ def clean(ids):
                 ok = run(["flatpak", "uninstall", "--user", "--unused", "-y", "--noninteractive"], timeout=600).returncode == 0
                 freed = max(0, disk_free() - before)
             elif i == "pacman":
-                ok = subprocess.run(root("paccache", "-rk2"), stdout=subprocess.DEVNULL).returncode == 0
-                subprocess.run(root("paccache", "-ruk0"), stdout=subprocess.DEVNULL)
+                if shutil.which("paccache"):
+                    ok = subprocess.run(root("paccache", "-rk2"), stdout=subprocess.DEVNULL).returncode == 0
+                    subprocess.run(root("paccache", "-ruk0"), stdout=subprocess.DEVNULL)
+                elif shutil.which("apt-get") and not shutil.which("pacman"):
+                    ok = subprocess.run(root("apt-get", "clean"), stdout=subprocess.DEVNULL).returncode == 0
                 freed = max(0, disk_free() - before)
             elif i == "orphans":
                 pr = module("programs", "programs.py")
                 names = [o["name"] for o in pr.orphans()]
                 if names:
-                    # as Programs → Clean up: with what only they needed, unless a part of the system would go along
-                    deep = pr.plan(["pacman:" + x for x in names], flags=("-Rns",))
-                    flags = "-Rn" if deep.get("refused") else "-Rns"
-                    ok = subprocess.run(root("pacman", flags, "--noconfirm", *names), stdout=subprocess.DEVNULL).returncode == 0
+                    if hasattr(pr, "use_apt") and pr.use_apt():
+                        ok = subprocess.run(root("apt-get", "autoremove", "-y"), stdout=subprocess.DEVNULL).returncode == 0
+                    else:
+                        # as Programs → Clean up: with what only they needed, unless a part of the system would go along
+                        deep = pr.plan(["pacman:" + x for x in names], flags=("-Rns",))
+                        flags = "-Rn" if deep.get("refused") else "-Rns"
+                        ok = subprocess.run(root("pacman", flags, "--noconfirm", *names), stdout=subprocess.DEVNULL).returncode == 0
                 freed = max(0, disk_free() - before)
             elif i == "journal":
                 # the days the journal still holds are copied out first: the logs of all time stay

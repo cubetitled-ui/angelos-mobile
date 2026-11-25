@@ -213,9 +213,9 @@ def validate_experimental(worktree_path=REPO_DIR):
         env["CHECK_JOBS"] = "4"
         env["CHECK_ONLY"] = (
             "syntax,files,hygiene,settings-tree,settings-search,sddm-stamp,caps,keycast,"
-            "discord-voice,discord-cdp,goldengate,mac-icons,browsers,setup,setup-browser,"
-            "qt-look,file-chooser,switch,telegram-push,peripherals,privacy,vault,autostart,"
-            "calc,appmenu,appmenu-profiles,programs,sprite-rig,sideload,author-tools,self-update"
+            "discord-voice,discord-cdp,goldengate,mac-icons,browsers,setup,setup-browser,setup-apps,"
+            "qt-look,file-chooser,switch,telegram-push,peripherals,privacy,vault,spell,clipboard-ui,"
+            "autostart,calc,appmenu,appmenu-profiles,programs,sprite-rig,sideload,author-tools,self-update"
         )
         rc = subprocess.run(["bash", str(check_script)], cwd=str(worktree_path),
                             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
@@ -457,6 +457,62 @@ def apply_vram_saver(root):
     return changed
 
 
+def apply_ubuntu_qml_compat(root):
+    """Ensure QML files don't rely on Qt 6.11+ RegExpFilter (missing in Ubuntu Qt 6.10.2). Returns changed paths."""
+    qs = Path(root) / ".config/quickshell/angelos"
+    changed = []
+    if not qs.is_dir():
+        return changed
+    targets = [
+        qs / "modules/clipboard/ClipboardPanel.qml",
+        qs / "modules/serp/SerpClipboard.qml",
+    ]
+    old_filter_re = (
+        '            RegExpFilter {\n'
+        '                roleName: "hay"\n'
+        '                enabled: win.historyTab\n'
+        '                regExp: new RegExp(win.query.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"), "i")\n'
+        '            },'
+    )
+    old_filter_serp = (
+        '            RegExpFilter {\n'
+        '                roleName: "hay"\n'
+        '                regExp: new RegExp(win.query.replace(/[.*+?^${}()|[\\]\\\\]/g, "\\\\$&"), "i")\n'
+        '            },'
+    )
+    for f in targets:
+        if not f.exists():
+            continue
+        text = f.read_text()
+        if "RegExpFilter" not in text:
+            continue
+        new = text
+        if old_filter_re in new:
+            new = new.replace(old_filter_re, '            ValueFilter {\n                roleName: "match"\n                value: true\n                enabled: win.historyTab\n            },')
+        if old_filter_serp in new:
+            new = new.replace(old_filter_serp, '            ValueFilter {\n                roleName: "match"\n                value: true\n            },')
+        if "function matchHay(" not in new:
+            new = new.replace(
+                '    function hay(h) {\n        return h.kind === "image" ? I18n.t("картинка", "image") + " image " + (h.mime || "") : String(h.text || "");\n    }',
+                '    function hay(h) {\n        return h.kind === "image" ? I18n.t("картинка", "image") + " image " + (h.mime || "") : String(h.text || "");\n    }\n'
+                '    function matchHay(text) {\n        return !win.query || String(text || "").toLowerCase().indexOf(win.query.toLowerCase()) !== -1;\n    }\n'
+                '    function refilter() {\n        for (let i = 0; i < rows.count; i++) {\n            const m = matchHay(rows.get(i).hay);\n            if (rows.get(i).match !== m) rows.setProperty(i, "match", m);\n        }\n    }\n'
+                '    onQueryChanged: refilter()'
+            )
+        new = new.replace(
+            '                    "hay": hay(h)\n                });',
+            '                    "hay": hay(h),\n                    "match": matchHay(hay(h))\n                });'
+        )
+        new = new.replace(
+            '        ListElement {\n            key: ""\n            kind: ""\n            fav: false\n            hay: ""\n        }',
+            '        ListElement {\n            key: ""\n            kind: ""\n            fav: false\n            hay: ""\n            match: true\n        }'
+        )
+        if new != text and "RegExpFilter" not in new:
+            f.write_text(new)
+            changed.append(f)
+    return changed
+
+
 def resolve_fork_owned(cwd):
     """After a conflicted merge: keep the fork's side of FORK_OWNED files. True when nothing else conflicts."""
     conflicted = run(["git", "diff", "--name-only", "--diff-filter=U"], cwd=cwd).stdout.split()
@@ -507,12 +563,12 @@ def sync():
             notify("angelOS Upstream: Конфликты обновления", msg, urgency="critical")
             return 1
 
-        # Ubuntu port adaptation: the shell's VRAM saver goes into the merge (validated below)
+        # Ubuntu port adaptation: the shell's VRAM saver and Qt 6.10 QML compat go into the merge
         try:
-            for f in apply_vram_saver(worktree_dir):
+            for f in apply_vram_saver(worktree_dir) + apply_ubuntu_qml_compat(worktree_dir):
                 run(["git", "add", str(f)], cwd=worktree_dir)
         except Exception as e:
-            print(f"[upstream-sync] vram-saver in experimental failed: {e}")
+            print(f"[upstream-sync] ubuntu compat in experimental failed: {e}")
 
         # Check validation in worktree
         ok, reason = validate_experimental(worktree_dir)

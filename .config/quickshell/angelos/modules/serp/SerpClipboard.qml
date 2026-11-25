@@ -93,6 +93,17 @@ PanelWindow {
     function hay(h) {
         return h.kind === "image" ? I18n.t("картинка", "image") + " image " + (h.mime || "") : String(h.text || "");
     }
+    function matchHay(text) {
+        return !win.query || String(text || "").toLowerCase().indexOf(win.query.toLowerCase()) !== -1;
+    }
+    function refilter() {
+        for (let i = 0; i < rows.count; i++) {
+            const m = matchHay(rows.get(i).hay);
+            if (rows.get(i).match !== m)
+                rows.setProperty(i, "match", m);
+        }
+    }
+    onQueryChanged: refilter()
     // brings `rows` to the history in place: moves, inserts and removes, never a reset
     function sync() {
         const want = Clipboard.history;
@@ -102,18 +113,23 @@ PanelWindow {
             let j = i;
             while (j < rows.count && rows.get(j).key !== k)
                 j++;
-            if (j === rows.count)
+            if (j === rows.count) {
+                const hText = hay(h);
                 rows.insert(i, {
                     "key": k,
                     "kind": h.kind || "text",
                     "fav": !!h.fav,
-                    "hay": hay(h)
+                    "hay": hText,
+                    "match": matchHay(hText)
                 });
-            else {
+            } else {
                 if (j !== i)
                     rows.move(j, i, 1);
                 if (rows.get(i).fav !== !!h.fav)
                     rows.setProperty(i, "fav", !!h.fav);
+                const m = matchHay(rows.get(i).hay);
+                if (rows.get(i).match !== m)
+                    rows.setProperty(i, "match", m);
             }
         }
         if (rows.count > want.length)
@@ -134,15 +150,16 @@ PanelWindow {
             kind: ""
             fav: false
             hay: ""
+            match: true
         }
     }
     SortFilterProxyModel {
         id: shown
         model: rows
         filters: [
-            RegExpFilter {
-                roleName: "hay"
-                regExp: new RegExp(win.query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "i")
+            ValueFilter {
+                roleName: "match"
+                value: true
             },
             ValueFilter {
                 roleName: "kind"

@@ -424,6 +424,12 @@ Singleton {
             e.QSG_RHI_BACKEND = _pre("QSG_RHI_BACKEND");
         e.ANGELOS_PRE_QT_PLUGIN_PATH = null;
         e.ANGELOS_PRE_QSG_RHI_BACKEND = null;
+        // angelos-vram-saver: the shell's own iGPU choice (bin/angelos) never reaches an app
+        for (const k of ["__EGL_VENDOR_LIBRARY_FILENAMES", "DRI_PRIME"]) {
+            if (Quickshell.env("ANGELOS_PRE_" + k) != null)
+                e[k] = _pre(k);
+            e["ANGELOS_PRE_" + k] = null;
+        }
         // the shell's jemalloc settings (bin/angelos) are for its own shape, not an app's
         if (Quickshell.env("ANGELOS_PRE_MALLOC_CONF") != null)
             e.MALLOC_CONF = _pre("MALLOC_CONF");
