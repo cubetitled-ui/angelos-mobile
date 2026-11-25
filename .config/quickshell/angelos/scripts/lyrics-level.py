@@ -40,6 +40,7 @@ line restyles the bar, and the bar repaints at the screen's rate while it eases)
 {"error": "..."} and exit 2 when a capture can't start or ends. The RØDE mode needs
 numpy; the stream mode also runs on plain Python at a lower rate.
 """
+import atexit
 import json
 import math
 import os
@@ -57,6 +58,23 @@ except ImportError:  # the stream mode still works
 
 FLOOR_DB = -90.0
 RATE = 48000
+ACTIVE_PROCS = set()
+
+
+def cleanup_procs():
+    for p in list(ACTIVE_PROCS):
+        try:
+            p.terminate()
+            p.wait(timeout=0.2)
+        except Exception:
+            try:
+                p.kill()
+            except Exception:
+                pass
+    ACTIVE_PROCS.clear()
+
+
+atexit.register(cleanup_procs)
 
 
 def say(obj):
@@ -77,7 +95,9 @@ def capture(target, channels, positions, rate, name, passive=True):
     if positions:
         cmd += ["--channel-map", ",".join(positions)]
     cmd.append("-")
-    return subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, bufsize=0)
+    ACTIVE_PROCS.add(proc)
+    return proc
 
 
 def db(x):
@@ -448,31 +468,43 @@ def stream(target):
     emit = Emitter()
     level = FLOOR_DB
     import array
-    while True:
-        raw = b""
-        need = frame * 2 * 4
-        while len(raw) < need:
-            chunk = proc.stdout.read(need - len(raw))
-            if not chunk:
-                return proc.wait()
-            raw += chunk
-        if np is not None:
-            a = np.frombuffer(raw, dtype=np.float32)
-            rms = float(np.sqrt(np.mean(a * a)))
-        else:
-            a = array.array("f")
-            a.frombytes(raw)
-            rms = math.sqrt(sum(x * x for x in a) / max(1, len(a)))
-        value = max(FLOOR_DB, db(rms))
-        # fast attack, slow release: loud parts light up at once, quiet ones fade
-        k = 0.6 if value > level else 0.08
-        level = level + (value - level) * k
-        emit(level)
+    try:
+        while True:
+            raw = b""
+            need = frame * 2 * 4
+            while len(raw) < need:
+                chunk = proc.stdout.read(need - len(raw))
+                if not chunk:
+                    return proc.wait()
+                raw += chunk
+            if np is not None:
+                a = np.frombuffer(raw, dtype=np.float32)
+                rms = float(np.sqrt(np.mean(a * a)))
+            else:
+                a = array.array("f")
+                a.frombytes(raw)
+                rms = math.sqrt(sum(x * x for x in a) / max(1, len(a)))
+            value = max(FLOOR_DB, db(rms))
+            # fast attack, slow release: loud parts light up at once, quiet ones fade
+            k = 0.6 if value > level else 0.08
+            level = level + (value - level) * k
+            emit(level)
+    finally:
+        try:
+            proc.terminate()
+            proc.wait(timeout=0.2)
+        except Exception:
+            pass
+        ACTIVE_PROCS.discard(proc)
 
 
 def main():
     signal.signal(signal.SIGPIPE, signal.SIG_DFL)
-    signal.signal(signal.SIGTERM, lambda *_: os._exit(0))
+    def sig_exit(*_):
+        cleanup_procs()
+        os._exit(0)
+    signal.signal(signal.SIGTERM, sig_exit)
+    signal.signal(signal.SIGINT, sig_exit)
     args = sys.argv[1:]
     if len(args) in (3, 4) and args[0] == "rode":
         source, positions = multitrack_next_to(args[2]) if np is not None else (None, None)

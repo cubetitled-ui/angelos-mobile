@@ -97,15 +97,19 @@ function shield (client)
 end
 
 all_om:connect ("object-added", function (_, obj)
+  local id = obj["bound-id"]
+  if id == nil then
+    return
+  end
   local p = obj.properties or {}
   if (p["media.class"] or ""):find ("^Stream/Output/Audio") and isHidden (obj) then
-    hidden[obj["bound-id"]] = true
+    hidden[id] = true
   end
 
   if p["application.process.binary"] ~= nil and p["pipewire.protocol"] ~= nil
       and not p["wireplumber.daemon"] and isDiscord (p) then
     if mixerSetUp () then
-      discord[obj["bound-id"]] = obj
+      discord[id] = obj
       shield (obj)
     else
       log:notice (obj, "Discord client: no mixer (the default output is no loopback), not shielded")
@@ -114,14 +118,16 @@ all_om:connect ("object-added", function (_, obj)
   end
 
   for _, client in pairs (discord) do
-    client:update_permissions { [obj["bound-id"]] = permsFor (obj, client) }
+    client:update_permissions { [id] = permsFor (obj, client) }
   end
 end)
 
 all_om:connect ("object-removed", function (_, obj)
   local id = obj["bound-id"]
-  discord[id] = nil
-  hidden[id] = nil
+  if id ~= nil then
+    discord[id] = nil
+    hidden[id] = nil
+  end
 end)
 
 metadata_om:activate ()

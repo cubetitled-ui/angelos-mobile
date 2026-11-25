@@ -25,7 +25,7 @@ Text {
     // a fractional screen scale (1.25, 1.5; the window's own ratio, the screen's is rounded up): the
     // pixel faces came out with soft grey edges (#119) — hard edges instead, a column now and then
     // a pixel wider. NativeRendering only (QtRendering ignores it)
-    readonly property real dpr: Window.window ? Window.window.devicePixelRatio : 1
+    readonly property real dpr: (Window.window && Window.window.devicePixelRatio !== undefined) ? Window.window.devicePixelRatio : 1.0
     readonly property bool fractional: Math.abs(dpr - Math.round(dpr)) > 0.01
     antialiasing: !(fractional && !script && !mac)
     readonly property bool zoomed: Theme.zoomedFor(parent)
