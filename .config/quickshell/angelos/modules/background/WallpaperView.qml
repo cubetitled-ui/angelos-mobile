@@ -40,7 +40,9 @@ Item {
         return r ? r.codename || "angelOS " + r.number : "";
     }
     function url(p) {
-        const d = Wallpapers.display(p);
+        // a scene with a night of its own, at night: the night's still, so the scene takes over
+        // without a flash of day
+        const d = Wallpapers.still(p, new Date());
         return d ? (d.startsWith("/") ? "file://" + d : d) : "";
     }
     function load(img, p) {
@@ -119,6 +121,23 @@ Item {
             waitingForLoad = true;
     }
     property bool waitingForLoad: false
+    // serp-skin: the wallpaper is on screen — its picture loaded and the background window has
+    // put frames of it out since (at login Image.Ready came before the window's first frame:
+    // the boot show opened onto black for a moment). The boot show waits for it
+    readonly property bool serpDrawn: shown !== "" && progress >= 1 && toImg.status === Image.Ready
+    property int serpFrames: 0
+    onSerpDrawnChanged: {
+        serpFrames = 0;
+        if (!serpDrawn)
+            Serp.noteWallDrawn(screenName, false);
+    }
+    Connections {
+        target: root.serpDrawn && root.serpFrames < 2 ? root.Window.window : null
+        function onFrameSwapped() {
+            if (++root.serpFrames === 2)
+                Serp.noteWallDrawn(root.screenName, true);
+        }
+    }
     property bool gateFailed: false
 
     GateScene {
@@ -284,19 +303,27 @@ Item {
             levels: hearing.item ? hearing.item.levels : []
         }
         // a layered scene (widgets/SceneWall: parallax, wind, frames) over its still once the
-        // transition is over; still under Motion.still and with the stream's effects off
+        // transition is over; still under Motion.still, with the stream's effects off, and on a
+        // screen off the stream while OBS is live (owner's pick 03.11: the GPU goes to the stream)
         SceneWall {
             id: sceneWall
             readonly property string folder: Wallpapers.sceneOf(root.shown)
-            readonly property bool covers: visible && scene !== null
+            readonly property bool covers: visible && scene !== null && loadedOnce  // once its layers have loaded: no black flash
             anchors.fill: parent
             visible: folder !== "" && root.progress >= 1 && !anim.running && !Theme.hell
             dir: visible ? folder : ""
-            still: Motion.still || !StreamMode.effectsOn(root.screenName)
+            still: Motion.still || !StreamMode.effectsOn(root.screenName) || (StreamMode.onAir && StreamMode.screens.length > 0 && !StreamMode.screens.includes(root.screenName))
             wind: SceneWind.strength
             windDir: SceneWind.dir
             pulse: SceneWind.pulse
             seed: SceneWind.seed
+            // its night by the clock or its own pick (Settings → Wallpaper → Time of day), and
+            // the night's event at four in the morning
+            nightMix: Wallpapers.nightMix(root.shown, nightClock.date)
+            twilightMix: Wallpapers.twilightMix(root.shown, nightClock.date)
+            twilightKind: Wallpapers.twilightKind(nightClock.date)
+            eventAge: Wallpapers.nightEvent(nightClock.date)
+            variant: Wallpapers.nightVariant(nightClock.date)
             // the desk and the taskbar say where the pointer is; elsewhere the camera eases home
             pointer: Pointer.screen === root.screenName && Pointer.over
                 ? Qt.point(Math.max(-1, Math.min(1, Pointer.x / Math.max(1, width) * 2 - 1)), Math.max(-1, Math.min(1, Pointer.y / Math.max(1, height) * 2 - 1)))
@@ -319,6 +346,32 @@ Item {
             }
             onTimedChanged: count(timed)
             Component.onDestruction: count(false)
+            // the editor's changes show at once, but never by themselves on a screen on the stream
+            follow: !StreamMode.onStream(root.screenName)
+            Connections {
+                target: WallStudio
+                function onApplied(folder) {
+                    if (folder === sceneWall.folder)
+                        sceneWall.reloadScene();
+                }
+            }
+
+            // the music's hits: Settings → Wallpaper → Wallpaper sounds, and the scene's modifiers.
+            // Never through the night's meteor: its approach and its strike until its glow is
+            // gone (~1000 s); its aftermath till 20:00 is no event, the music goes on through it
+            SceneDrums {
+                id: drums
+                wall: sceneWall
+                folder: sceneWall.folder
+                hearing: sceneWall.running && !(sceneWall.eventOn && sceneWall.eventAge < 1000) && Lyrics.isSong
+            }
+            // the wave bends all the wall draws at once: shards, the text, leaves (shaders/scene_kick);
+            // the meteor's blast sends one too
+            layer.enabled: drums.bends || (sceneWall.shockAge >= 0 && sceneWall.shockAge < 3)
+            layer.smooth: false
+            layer.effect: SceneKickFx {
+                wall: sceneWall
+            }
             Connections {
                 target: DeskClock
                 enabled: sceneWall.timed
@@ -336,7 +389,9 @@ Item {
                 visible: text !== ""
                 k: sceneWall.k
                 palette: sceneWall.palette
-                backdrop: sceneWall.depthLuma < 0 ? 0.5 : sceneWall.depthLuma
+                backdrop: sceneWall.depthBackdrop
+                // the night has its own place for it: it fades out and in there, not jumps
+                opacity: sceneWall.depthFade
                 fixed: sceneWall.depthText || ({})
                 look: Wallpapers.own(sceneWall.folder, "sceneDepthStyle")
                 textured: Wallpapers.own(sceneWall.folder, "sceneDepthTexture")
@@ -346,6 +401,11 @@ Item {
                 canvasSize: Qt.size(sceneWall.cw, sceneWall.ch)
                 time: sceneWall.time
                 text: Wallpapers.own(sceneWall.folder, "sceneDepth") === "clock" ? Qt.formatTime(clock.date, "hh:mm") : Wallpapers.own(sceneWall.folder, "sceneDepth") === "release" ? root.releaseName(sceneWall.folder) : ""
+            }
+            SystemClock {
+                id: nightClock
+                enabled: sceneWall.visible && Wallpapers.nightOf(root.shown) !== ""
+                precision: SystemClock.Seconds
             }
             SystemClock {
                 id: clock

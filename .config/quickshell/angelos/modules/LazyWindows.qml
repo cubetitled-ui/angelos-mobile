@@ -35,13 +35,23 @@ Scope {
     Connections {
         target: Shell
         function onLauncherOpenChanged() {
-            if (Shell.launcherOpen)
+            if (Shell.launcherOpen && Serp.on) {  // serp-skin: Start instead
+                Shell.launcherOpen = false;
+                const pre = Shell.launcherPrefill;
+                Shell.launcherPrefill = "";
+                if (pre)
+                    Shell.startPrefill = pre;
+                if (Shell.startScreen !== "" && !pre)
+                    Shell.closeStart();
+                else
+                    Shell.openStart("");
+            } else if (Shell.launcherOpen)
                 launcherLoader.active = true;
         }
     }
     LazyLoader {
         id: launcherLoader
-        activeAsync: launcherKeep.alive || root.launcherWarm
+        activeAsync: (launcherKeep.alive || root.launcherWarm) && !Serp.on  // serp-skin
         Launcher {}
     }
 
@@ -88,7 +98,7 @@ Scope {
         when: Shell.clipboardOpen
     }
     LazyLoader {
-        active: clipboardKeep.alive
+        active: clipboardKeep.alive && !Serp.on  // serp-skin
         ClipboardPanel {}
     }
 
@@ -226,6 +236,12 @@ Scope {
     LazyLoader {
         source: SceneEditor.windowUrl
         active: SceneEditor.shown
+    }
+
+    // the wallpaper editor (modules/wallstudio, services/WallStudio)
+    LazyLoader {
+        source: WallStudio.windowUrl
+        active: WallStudio.open
     }
 
     // the Angel's diary (services/Diary): its closing swing plays inside the window

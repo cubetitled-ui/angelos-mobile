@@ -80,6 +80,10 @@ IpcHandler {
     function lensOn(cmd: string, screen: string): void {
         Lens.cmd(cmd, screen);
     }
+    // the chalk: on while its key is held, off when let go (services/Chalk)
+    function chalk(cmd: string): void {
+        Chalk.hold(cmd === "on");
+    }
     // show where the pointer is, as if the mouse were shaken (a niri bind can call it)
     function findCursor(): void {
         CursorShake.demo();
@@ -162,7 +166,7 @@ IpcHandler {
             WindowConfig.setFloatAll(mode === "toggle" ? !WindowConfig.floatAll : mode === "on");
         else if (mode !== "status" && mode !== "")
             return "on | off | toggle | status";
-        return WindowConfig.floatAll ? "on" : "off";
+        return StackMemory.heading || (WindowConfig.floatAll ? "on" : "off");   // a switch under way: where it goes
     }
     // stay awake (services/Awake): on | off | toggle | status — by hand; stream mode and
     // full-screen windows switch it by themselves (Settings → Lock → Stay awake)
@@ -364,6 +368,10 @@ IpcHandler {
     function scene(line: string): string {
         return SceneEditor.command(line);
     }
+    // the wallpaper editor (services/WallStudio): `angelos studio edit [picture] | close | status`
+    function studio(line: string): string {
+        return WallStudio.command(line);
+    }
     // the corner helper: `angelos helper "tip | joke | hint | ask <text> | plea | talk | gift | stay | status"`
     // (owner: angel — the demon leaves at once; dev or owner: prank, ascend, fx,
     // hell, throw; dev only: drag)
@@ -494,9 +502,9 @@ IpcHandler {
         Config.workspaces.heartAnim = style;
         return "ok";
     }
-    // classic | win11 | fullscreen | xmb | spotlight
+    // classic | win11 | fullscreen | xmb | spotlight (the Win10 skin's Start is the tiles)
     function startStyle(style: string): string {
-        const styles = StartPrefs.styles;
+        const styles = StartPrefs.styles.filter(s => s !== "tiles");
         if (!styles.includes(style))
             return "styles: " + styles.join(", ");
         Config.bar.startStyle = style;
@@ -540,6 +548,13 @@ IpcHandler {
     // the day's timelapse: on | off | build (today so far)
     function timelapse(mode: string): void {
         Timelapse.set(mode);
+    }
+    // the whole focused screen / the focused window (Ctrl+Shift+2/3), kept as the overlay's shots
+    function shotScreen(): void {
+        Capture.shotWhole();
+    }
+    function shotWindow(): void {
+        Capture.shotWhole(-1);
     }
     // the screenshot (Mod+Shift+S, Print): the frozen screen to pick, read, search, save —
     // the focused screen, or a named one; circle/circleOn are its old names
@@ -856,13 +871,13 @@ IpcHandler {
     }
     // what Settings wear: `angelos settingsSkin windose` (no argument: which one)
     function settingsSkin(skin: string): string {
-        const skins = ["classic", "windose", "stream", "goldengate"];
+        const skins = ["classic", "win10", "windose", "stream", "goldengate", "serp"];  // serp-skin
         const s = String(skin || "").trim().toLowerCase();
         if (s === "")
             return Config.settingsUi.skin + "  (" + skins.join(" | ") + ")";
         if (!skins.includes(s))
             return "unknown skin " + s + ": " + skins.join(" | ");
-        Config.settingsUi.skin = s;
+        GoldenGate.setSkin(s);
         Config.settingsUi.skinChosen = true;
         return "ok";
     }
@@ -1200,7 +1215,7 @@ IpcHandler {
     function theme(mode: string): void {
         if (Shell.setupLocked)
             return;
-        Config.appearance.mode = mode === "toggle" ? (Theme.dark ? "light" : "dark") : mode;
+        Config.appearance.mode = mode === "toggle" ? (Theme.night ? "light" : "dark") : mode;
     }
     function flavor(name: string): void {
         Config.appearance.flavor = name;
@@ -1315,7 +1330,7 @@ IpcHandler {
     function peripherals(line: string): string {
         return Peripherals.ipc(line);
     }
-    // the devices' driver (Hall-effect keyboards, mice): `angelos devices status`; the rest of
+    // the devices' driver (mice): `angelos devices status`; the rest of
     // `angelos devices …` is scripts/devices.py and needs no shell (services/Devices.ipc)
     function devices(line: string): string {
         return Devices.ipc(line);

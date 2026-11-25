@@ -3,6 +3,7 @@
 
 import QtQuick
 import Quickshell
+import Quickshell.Io
 import qs.config
 import qs.services
 import qs.modules
@@ -17,6 +18,7 @@ import qs.modules.osd
 import qs.modules.polkit
 import qs.modules.session
 import qs.modules.settings
+import qs.modules.installer
 import qs.modules.workspace
 import qs.modules.voxtype
 import qs.modules.idle
@@ -24,9 +26,11 @@ import qs.modules.sidebar
 import qs.modules.y2k
 import qs.modules.alttab
 import qs.modules.mission
+import qs.modules.snap
 import qs.modules.cursor
 import qs.modules.cobweb
 import qs.modules.lens
+import qs.modules.chalk
 import qs.modules.circle
 import qs.modules.capture
 import qs.modules.quickshare
@@ -39,6 +43,7 @@ import qs.modules.halo
 import qs.modules.novel
 import qs.modules.diary
 import qs.modules.mac
+import qs.modules.serp  // serp-skin
 import qs.widgets
 
 // angelOS — pixel pink shell for niri.
@@ -50,6 +55,8 @@ ShellRoot {
     Bar {}
     HaloHost {}
     MacDesktop {}
+    SerpDesktop {}
+    SerpWindows {}
     SidebarHost {}
     DiaryTab {}
     WorkspaceFx {}
@@ -67,6 +74,7 @@ ShellRoot {
     SettingsLookPrompt {}
     AppsSyncPrompt {}
     SetupWizard {}
+    Installer {}
     PluginHost {}
     AngelHelper {}
     StreamerCast {}
@@ -80,10 +88,14 @@ ShellRoot {
     BootScreen {}
     AltTabHost {}
     MissionControl {}
+    SnapAssistView {}
+    SnapBarView {}
     ShakeCursor {}
     CobwebOverlay {}
     LensOverlay {}
+    ChalkOverlay {}
     ShotPreview {}
+    WindowCropPicker {}
     ShareSheet {}
     LensWindow {}
     ChatRunners {}
@@ -141,6 +153,12 @@ ShellRoot {
         SetupFx {}
     }
 
+    // helpers left by a shell that crashed: Quickshell restarted in the same process (bin/angelos stale)
+    Process {
+        running: true
+        command: [Quickshell.shellDir + "/bin/angelos", "stale"]
+    }
+
     Component.onCompleted: {
         ThemeExport.signature; // wake the template exporter
         PaletteGenerator.auto; // follow wallpaper colours from startup
@@ -157,6 +175,7 @@ ShellRoot {
         Sounds.ready; // Y2K sound pack (generated on first use)
         StreamMode.active; // OBS watcher: stream mode while live
         QsVersion.state; // an outdated Quickshell: one notification per version (scripts/qs-version.sh)
+        Care.rebar; // Resizable BAR off in the BIOS: one notification each time it goes off (scripts/game-doctor.py rebar)
         Angel.demon; // the corner helper's schedule (tips, the demon's pranks)
         Achievements.loaded; // the achievements: counting starts with the shell (the game on only)
         Diary.loaded; // the Angel's diary: a page written later comes as a card (the game on only)
@@ -164,6 +183,8 @@ ShellRoot {
         InputConfig.numlock; // NumLock on login: checked once per login (scripts/numlock.py)
         FastfetchLogo.signature; // fastfetch draws the chosen emblem (Settings → Bar → Logo)
         CursorShake.status; // shake the mouse to find the pointer (Settings → Cursor)
+        WindowPulse.on; // the windows spring on the music's kicks (angel-niri, Settings → Windows)
+        WindowDither.on; // Alt+wheel: a window see-through in dots (angel-niri, Settings → Windows)
         Novel.loaded; // the novel (~/AngelOs-Nov): chapters, the notes, her questions
         KeyProfile.want; // every theme its own niri keys, switched with the theme
         CommunityPlugins.entries; // the plugin catalog: a daily update check, the old store retired
@@ -174,12 +195,13 @@ ShellRoot {
         Wellbeing.loaded; // screen time and the breaks the angel reminds of (Settings → Wellbeing)
         Timers.loaded; // timers and pomodoros: one that ended while the shell was off still rings
         Capture.sorting; // niri's screenshots into month folders (scripts/screenshot-sort.py)
+        Clipboard.history; // collect copies before the first opening of Win+V
         Cobweb.enabled; // cobwebs on windows nobody moved for a while (Settings → Windows → Cobwebs)
         AppSleep.wanted; // programs nobody sees go to sleep (scripts/app-sleep.py)
-        Devices.holders; // the keyboard's lights follow the system's colour (no helper until needed)
         CircleHost.open; // the screenshot overlay's own process (scripts/circle-proc.sh), ready before the key
         Timelapse.on; // the day's timelapse: recording all day when on, glued at midnight (Settings → Screenshots)
         StreamChat.on; // the stream's chat on screen, from a chat bot's log (Settings → Stream)
+        SceneSound.on; // a layered wallpaper's sounds: its air and its night's event (Settings → Wallpaper)
     }
     // the shell going away (`angelos restart`/stop and the unit's ExecStop use `qs kill`, a reload):
     // what still waits in a save's debounce is written, else the next start reads the file from

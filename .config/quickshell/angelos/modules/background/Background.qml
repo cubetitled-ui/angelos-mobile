@@ -6,6 +6,7 @@ import Quickshell.Wayland
 import qs.config
 import qs.services
 import qs.modules.desktop
+import qs.modules.capture
 import qs.modules.mac
 import qs.modules.y2k
 import qs.widgets
@@ -18,8 +19,9 @@ import qs.widgets
 //                       overview, but gets no input
 //   angelos-desktop   — transparent, drawn inside every workspace: the widgets'
 //                       input copies (invisible unless a button in them is used,
-//                       see DesktopWidgetHost), the right-click menu and the
-//                       sparkle trail
+//                       see DesktopWidgetHost), the right-click menu, the
+//                       sparkle trail and, in Golden Gate, a glass card under
+//                       every desk in niri's overview (MacOverviewCard)
 // and, under angel-niri while windows stand behind a layered wallpaper (services/SceneBehind),
 // a bottom-layer one:
 //   angelos-scene-behind — the scene's nearer layers once more over each such window (niri draws
@@ -54,6 +56,18 @@ Variants {
             Item {
                 id: faceArea
                 anchors.fill: parent
+                anchors.topMargin: Serp.on ? Serp.barHeight + Serp.px(8) : 0  // serp-skin
+                anchors.bottomMargin: Serp.on && Serp.cfg.dock && !Serp.cfg.dockAutohide ? Serp.px(Serp.cfg.dockSize) + Serp.px(40) : 0  // serp-skin
+                // the music's wave out of the CRT passes through the widgets as through the scene
+                // (shaders/scene_kick, the wall's own kick), and the meteor's blast; not while they
+                // are moved about
+                readonly property Item wall: wallpaper.sceneItem
+                layer.enabled: !!wall && (wall.kick > 0 || wall.edge > 0 || wall.breathOn || (wall.shockAge >= 0 && wall.shockAge < 3)) && !DesktopWidgets.editMode
+                layer.smooth: false
+                layer.effect: SceneKickFx {
+                    wall: faceArea.wall
+                    widgets: true
+                }
                 // edit mode: the grid under the widgets, the dragged one's landing place over them
                 DesktopGrid {
                     anchors.fill: parent
@@ -100,6 +114,7 @@ Variants {
                         readonly property int pad: Theme.u * 4
                         readonly property point reach: depth ? Qt.point(Math.max(pad, depth.shadowOffset.x), Math.max(pad, depth.shadowOffset.y)) : Qt.point(0, 0)
                         wall: depth ? depth.wall : null
+                        wave: !faceArea.layer.enabled
                         plane: depth && depth.covered ? depth.plane : Infinity
                         area: face ? Qt.rect(face.x + depth.shift.x - pad, face.y + depth.shift.y - pad, face.width + pad + reach.x, face.height + pad + reach.y) : Qt.rect(0, 0, 0, 0)
                     }
@@ -145,6 +160,13 @@ Variants {
 
             // (not in Golden Gate: no glitter behind a Mac's pointer)
             readonly property bool sparkles: !GoldenGate.on && Config.y2k.sparkles && Heaven.has("fx.sparkles") && (!(Config.y2k.sparkleScreens || []).length || Config.y2k.sparkleScreens.includes(modelData.name)) && StreamMode.effectsOn(modelData.name)
+
+            // Golden Gate: in niri's overview every desk on a glass card (MacOverviewCard)
+            BackgroundEffect.blurRegion: deskCard.blurring ? deskCard.region : null
+            MacOverviewCard {
+                id: deskCard
+                anchors.fill: parent
+            }
             // where the pointer is, over the widgets too (Pointer: the demon's glass
             // clears up as it comes near)
             HoverHandler {
@@ -195,6 +217,8 @@ Variants {
             Item {
                 id: deskArea
                 anchors.fill: parent
+                anchors.topMargin: Serp.on ? Serp.barHeight + Serp.px(8) : 0  // serp-skin
+                anchors.bottomMargin: Serp.on && Serp.cfg.dock && !Serp.cfg.dockAutohide ? Serp.px(Serp.cfg.dockSize) + Serp.px(40) : 0  // serp-skin
                 // a switch the shell prepares waits for an input copy on show to be gone
                 Connections {
                     target: deskArea.Window.window
@@ -214,6 +238,11 @@ Variants {
                         onContextMenu: (x, y) => menu.openWidget(modelData, x, y)
                     }
                 }
+            }
+
+            DesktopCrops {
+                anchors.fill: parent
+                screenName: win.modelData.name
             }
 
             // «what's new» after an update to a big release, on the main screen
@@ -236,7 +265,7 @@ Variants {
                 active: win.modelData === Shell.screens[0]
                 sourceComponent: TitleIcons {}
             }
-            // the pixel skins' genie into the taskbar (Golden Gate has its own in MacDesktop)
+            // the pixel skins' flight into the taskbar (Golden Gate has its own in MacDesktop)
             Loader {
                 active: !GoldenGate.on && Minimize.flightMs > 0
                 sourceComponent: MacMinimizeFx {

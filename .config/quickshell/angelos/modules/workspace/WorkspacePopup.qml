@@ -18,6 +18,8 @@ PanelWindow {
     readonly property string label: {
         if (!ws)
             return "";
+        if (ws.idx === 0)
+            return I18n.t("чистый стол", "clean desk");
         const names = Config.workspaces.names || {};
         return names[ws.output + ":" + ws.idx] || ws.name || ("workspace " + ws.idx);
     }
@@ -34,7 +36,7 @@ PanelWindow {
     }
 
     readonly property string pos: Config.workspaces.popupPosition || "bottom-center"
-    visible: shown
+    visible: shown && !Serp.on  // serp-skin
     anchors.top: Place.top(pos)
     anchors.bottom: Place.bottom(pos)
     anchors.left: Place.left(pos)

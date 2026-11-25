@@ -52,6 +52,16 @@ Singleton {
         onTriggered: sorter.running = true
     }
 
+    readonly property bool liveCropSupported: LiveCrops.supported
+    readonly property var liveCropWindow: {
+        const ws = Niri.activeWorkspace(CircleSearch.screenName);
+        return ws ? (ws.active_window_id ?? -1) : -1;
+    }
+
+    function pickLiveCrop(windowId, screen) {
+        LiveCrops.begin(windowId, screen);
+    }
+
     // the screenshot is the overlay now (services/CircleSearch: areas, words, search, save);
     // Settings → Screenshots → «Classic region selection» keeps the old selector. Called from
     // menus and panels: the overlay grabs the screen once they have gone (wait)
@@ -66,12 +76,27 @@ Singleton {
     // as the old tool kept it (scripts/capture_save.py): the month folder, the clipboard, the
     // notification with its buttons. opts: {copy, save, open} override the settings; quiet: no
     // notification (the caller says what happened); noThumb: no corner / Halo picture of it.
+    // edit: prepare a draft and open it directly in ShotEdit.
     // done(r): {path, copied} once it is kept
     function saveShot(framePath, rect, opts, done) {
         const o = opts || {};
-        const args = ["python3", Quickshell.shellPath("scripts/capture_save.py"), "save", framePath];
+        const args = ["python3", Quickshell.shellPath("scripts/capture_save.py"), o.edit ? "draft" : "save", framePath];
         if (rect)
             args.push("--rect", [rect.x, rect.y, rect.w, rect.h].map(Math.round).join(","));
+        if (o.edit) {
+            args.push("--out", ShotEdit.shotsDir);
+            shotRun.createObject(root, {
+                "command": args,
+                "noThumb": true,
+                "done": r => {
+                    if (r.path)
+                        ShotEdit.edit(r.path);
+                    if (done)
+                        done(r);
+                }
+            });
+            return;
+        }
         if (o.copy !== undefined)
             args.push(o.copy ? "--copy" : "--no-copy");
         if (o.save === false)
@@ -89,6 +114,34 @@ Singleton {
             "done": done || null,
             "noThumb": !!o.noThumb
         });
+    }
+    // the whole screen or a window (Ctrl+Shift+2/3, the window's menu), kept as the overlay keeps
+    // its pick: niri takes it into a file of ours (written once it has some bytes and a moment
+    // more), saveShot the rest.
+    // window: niri's id, -1 the focused one
+    function shotWhole(window) {
+        Achievements.note("screenshot");
+        const path = Config.cacheDir + "/shot-" + Date.now() + ".png";
+        const what = window === undefined ? ["screenshot-screen"] : ["screenshot-window"].concat(window >= 0 ? ["--id", String(window)] : []);
+        wholeRun.createObject(root, {
+            "path": path,
+            "command": ["sh", "-c", 'niri msg action "$@" --write-to-disk true --path "$0" >/dev/null && for i in $(seq 40); do [ -s "$0" ] && sleep 0.1 && exit 0; sleep 0.05; done; exit 1', path].concat(what)
+        });
+    }
+    Component {
+        id: wholeRun
+        Process {
+            id: wr
+            property string path
+            running: true
+            onExited: code => {
+                // the process is gone before the save answers: the path kept here
+                const path = wr.path;
+                if (code === 0)
+                    root.saveShot(path, null, {}, () => Quickshell.execDetached(["rm", "-f", path]));
+                Qt.callLater(wr.destroy);
+            }
+        }
     }
     // a screenshot kept in its month folder (the overlay's save): the Halo's thumbnail
     signal shotSaved(string path)
@@ -149,7 +202,7 @@ Singleton {
     }
     // the recording is saved (IPC recSaved from the script): onto the Halo's shelf
     function saved(path) {
-        if (Config.halo.enabled && path)
+        if (Config.halo.enabled && Config.halo.shelf && path)
             Shelf.addDrop([FileSearch.uri(path)], "", false);
     }
     Process {
@@ -221,9 +274,10 @@ Singleton {
         onTriggered: replay.running = root.replayOn
     }
     function clip() {
-        if (replay.running)
+        if (replay.running) {
             replay.signal(10);
-        else
+            Achievements.note("explore", "replay");
+        } else
             Quickshell.execDetached(["notify-send", "-a", "angelOS", I18n.t("Мгновенный повтор выключен", "Instant replay is off"), canReplay ? I18n.t("Настройки → Скриншоты и запись → «Мгновенный повтор»", "Settings → Screenshots and recording → “Instant replay”") : I18n.t("Нужен gpu-screen-recorder", "It needs gpu-screen-recorder")]);
     }
     function record() {

@@ -515,8 +515,8 @@ Singleton {
     readonly property string effect: !GoldenGate.on ? "pixel" : Config.mac.minimizeEffect === "scale" ? "scale" : "genie"
     // (drawn by MacMinimizeFx: Golden Gate's from modules/mac/MacDesktop, the pixel skins' from
     // Background.qml — where none is up nothing would land, and a window flying back would never come;
-    // the pixel skins on angel-niri: a pixel genie into the taskbar (Background.qml mounts the
-    // same MacMinimizeFx, Tasks.qml writes the slots)
+    // the pixel skins on angel-niri: a pixel Scale into the taskbar, the snapshot a mosaic of art
+    // pixels (Background.qml mounts the same MacMinimizeFx, Tasks.qml writes the slots)
     // (a bar on the left or right: the funnel only goes up or down, so no flight there)
     readonly property int flightMs: GoldenGate.on ? Motion.ms(effect === "genie" ? 560 : 380) : Niri.nativeMinimize && ["top", "bottom"].includes(Config.bar.edge || "bottom") ? Motion.ms(300) : 0
     // flightMs is 0 where no MacMinimizeFx is up: nothing would land a flight, and a window
@@ -525,7 +525,11 @@ Singleton {
     property var flights: []                // [{key, id, output, rect, shot, back}]
     readonly property var flying: flights.map(f => f.id)
     property var dockSlots: ({})            // output + "|" + key -> [centre x, centre y, size], screen px
+    // asked right before a flight: the taskbar's buttons tell their places again (Tasks.qml) —
+    // the bar may have shifted under them without their own x changing
+    signal slotsWanted(string output)
     function slotOf(output, id) {
+        slotsWanted(output);
         // a hidden app's window (⌘H) flies into the app's icon (MacDock reports "@app:<app id>")
         if (hidden[id]) {
             const w = Niri.windows.find(x => x.id === id);

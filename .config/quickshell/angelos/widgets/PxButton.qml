@@ -21,6 +21,8 @@ Item {
     // cell; the icon is its outline in the icon colour, the accent only for a state (open, on,
     // the strike of "off")
     property bool barInk: false
+    // no face of its own at all (its host draws one: the taskbar's Win10-like buttons)
+    property bool bare: false
     // the face while pressed or on (classic skin): unset = the accent-tinted one; the Start
     // button sets a darker face so its accent-coloured logo still reads when it is pushed in
     property color downColor: "transparent"
@@ -74,7 +76,7 @@ Item {
     }
     PxBox {
         anchors.fill: parent
-        visible: !root.barInk && root.settingsSkin === "classic" && (!root.flat || mouse.containsMouse || root.checked)
+        visible: !root.barInk && !root.bare && root.settingsSkin === "classic" && (!root.flat || mouse.containsMouse || root.checked)
         sunken: root.down
         hell: root.hell
         // the light theme: a raised button stands on a one-pixel ink shadow, a pressed one sits on the paper
@@ -92,9 +94,9 @@ Item {
     Rectangle {
         visible: root.mac && (!root.flat || mouse.containsMouse || root.checked)
         anchors.fill: parent
-        radius: GoldenGate.px(7)
-        color: root.accent || root.checked ? (mouse.pressed ? Qt.darker(GoldenGate.accent, 1.12) : GoldenGate.accent) : mouse.pressed ? GoldenGate.hoverBg : GoldenGate.dark ? Qt.rgba(1, 1, 1, mouse.containsMouse ? 0.18 : 0.12) : mouse.containsMouse ? "#fafafa" : "#ffffff"
-        border.width: root.accent || root.checked ? 0 : 1
+        radius: Serp.on ? Serp.radiusSmall : GoldenGate.px(7)  // serp-skin
+        color: root.accent || root.checked ? (mouse.pressed ? Qt.darker(GoldenGate.accent, 1.12) : GoldenGate.accent) : Serp.on ? (mouse.containsMouse || mouse.pressed ? Serp.surface2 : Serp.surface1) : mouse.pressed ? GoldenGate.hoverBg : GoldenGate.dark ? Qt.rgba(1, 1, 1, mouse.containsMouse ? 0.18 : 0.12) : mouse.containsMouse ? "#fafafa" : "#ffffff"  // serp-skin
+        border.width: root.accent || root.checked || Serp.on ? 0 : 1  // serp-skin
         border.color: GoldenGate.separator
     }
     Rectangle {
@@ -147,7 +149,7 @@ Item {
             size: GoldenGate.px(15)
             stroke: 1.9
             anchors.verticalCenter: parent.verticalCenter
-            color: root.accent || root.checked ? "#ffffff" : root.danger ? GoldenGate.lights[0] : GoldenGate.label
+            color: root.accent || root.checked ? (Serp.on ? Serp.onAccent : "#ffffff") : root.danger ? (Serp.on ? Serp.red : GoldenGate.lights[0]) : GoldenGate.label  // serp-skin
         }
         PxIcon {
             id: glyph
@@ -173,7 +175,7 @@ Item {
             text: root.text
             kind: root.kind
             anchors.verticalCenter: parent.verticalCenter
-            color: root.barInk ? (root.checked ? Theme.hellAccent : Theme.hellText) : root.hell ? Theme.hellText : root.p5 ? (root.checked || root.danger ? Theme.p5Paper : Theme.p5Black) : root.mac ? (root.accent || root.checked ? "#ffffff" : root.danger ? GoldenGate.lights[0] : GoldenGate.label) : root.settingsSkin !== "classic" ? (root.danger ? "#ffffff" : root.accent || root.checked ? Theme.selectText : Theme.text) : root.accent ? Theme.selectText : root.danger && mouse.containsMouse ? "#ffffff" : Theme.text
+            color: root.barInk ? (root.checked ? Theme.hellAccent : Theme.hellText) : root.hell ? Theme.hellText : root.p5 ? (root.checked || root.danger ? Theme.p5Paper : Theme.p5Black) : root.mac ? (root.accent || root.checked ? (Serp.on ? Serp.onAccent : "#ffffff") : root.danger ? (Serp.on ? Serp.red : GoldenGate.lights[0]) : GoldenGate.label) :  /* serp-skin */ root.settingsSkin !== "classic" ? (root.danger ? "#ffffff" : root.accent || root.checked ? Theme.selectText : Theme.text) : root.accent ? Theme.selectText : root.danger && mouse.containsMouse ? "#ffffff" : Theme.text
             font.bold: (root.checked && !root.mac) || root.p5
         }
     }

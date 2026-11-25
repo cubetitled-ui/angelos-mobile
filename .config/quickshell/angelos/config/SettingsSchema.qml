@@ -54,8 +54,9 @@ JsonAdapter {
         property string clockFormat: "auto" // auto (12 h in English, 24 h in Russian) | 24 | 12
         property string startLabel: "angelOS"
         property string startButtonStyle: "classic" // the bar's Start button: classic (bevelled, the logo) | capsule (an XP-like "start" pill in the accent)
-        property string startStyle: "classic" // classic (Win98 list) | win11 (centred, pinned grid) | fullscreen (iPhone-like app grid) | xmb (PSP) | spotlight (a search pill)
+        property string startStyle: "classic" // classic (Win98 list) | win11 (centred, pinned grid) | tiles (Windows 10: all apps + live tiles) | fullscreen (iPhone-like app grid) | xmb (PSP) | spotlight (a search pill)
         property var startPinned: []        // desktop entry ids pinned in Start
+        property var startTiles: ({})       // Win10's tiles Start: by a tile's key (app id, ~music, ~weather) "small" | "wide" | "off" (taken off); "~own": the pins are yours (no top-up)
         // the buttons along Start's bottom, in order (services/StartItems.buttons; unknown ids are skipped):
         // downloads | lock | sleep | power | reboot | logout | settings | home | terminal | updates | idle
         property var startButtons: ["updates", "lock", "sleep", "power"]
@@ -140,6 +141,20 @@ JsonAdapter {
         property string sceneDepth: "clock"         // clock | release | "": behind a layered scene's nearer layers (WallpaperView)
         property string sceneDepthStyle: "neon"     // outline | neon | chrome | cutout (widgets/SceneDepthText)
         property bool sceneDepthTexture: true       // the text takes the picture's grain
+        property string sceneTime: "auto"           // auto (the clock) | day | night: a scene with a night of its own (scripts/scene-night.py)
+        // a scene's sounds (services/SceneSound, scene.json "sounds"): on, the air's and the event's
+        // levels (%, per wallpaper), and how far the air gives way to music (%, every scene)
+        property bool sceneSounds: true
+        property int sceneSoundAir: 40
+        property int sceneSoundEvent: 50
+        property bool sceneBass: true       // the scene flinches on the music's kicks (services/Bass)
+        property bool sceneSnare: true      // the CRT's screen loses its signal on the snares (services/Bass)
+        property bool sceneHats: true       // a scanline lights on the CRT's screen on the hi-hats (services/Bass)
+        property bool sceneEdges: true      // red and blue part at the screen's edges on the snares (services/Bass)
+        property bool sceneBreath: true     // a lens at the screen's edges follows the bass (services/Bass)
+        property bool sceneMods: true       // the wallpaper editor's modifiers play with the music
+        property int sceneModsGain: 100     // and how strongly, %
+        property int sceneDuck: 45
         // a wallpaper's own picks (services/Wallpapers: own): a release's folder (its wallpapers share them)
         // or a picture -> {liveStrength, liveStars, …, sceneDepth, …}; what is not there is the value above
         property var perWall: ({})
@@ -181,8 +196,15 @@ JsonAdapter {
         property bool pixelOverview: true   // angel-niri: the overview in pixels: sharp thumbnails, pixel frames and desk numbers (services/WindowConfig)
         property bool pixelShadow: true     // angel-niri: dithered window shadows, the focused one glows in the accent (services/WindowConfig)
         property bool remember: true        // angel-niri: programs pinned by hand open on their monitor and desk (services/WindowConfig)
+        property bool rememberAll: false    // every program's window in Desktop opens where and as big as it was closed (scripts/window-memory.py; pins win)
+        property bool stackMemory: false    // Strip ↔ Desktop: each side gets its windows back as they were (services/StackMemory)
         property bool clipboardKeep: true   // angel-niri: the clipboard outlives the program it was copied from (services/WindowConfig)
         property bool keepOnCopy: true      // angel-niri: a program doesn't minimize itself right after it copies (services/WindowConfig)
+        property bool deskThrow: true       // angel-niri: entering Desktop the windows of other desks fly in, the far ones break the screen (a broken LCD); leaving, they fly off (services/WindowConfig)
+        property bool kickPulse: false      // angel-niri: the windows spring a pixel or two on the music's kicks (services/WindowPulse)
+        property bool ditherWheel: false    // angel-niri: Alt+wheel over a window makes it see-through in dots (services/WindowDither)
+        property string deskThrowFeel: "normal" // how hard: calm (they knock, nothing breaks) | normal | wild (further apart, trails, a bigger, longer break)
+        property string buttonLook: "glyphs" // the pixel skins' window buttons, niri's and GTK's: glyphs (× _ □) | keys (square keys); Golden Gate keeps its lights
         // angel-niri: a floating window let go mid-drag flies on, bounces off the edges, squashes
         // against them and sways like jelly while dragged (services/WindowConfig); each 0 = off
         property bool throwOn: true
@@ -257,6 +279,12 @@ JsonAdapter {
         property string screen: ""          // empty = focused output
         property string position: "top-right"
         property int maxPopups: 4
+    }
+
+    // Settings → Sound (services/MonoAudio)
+    property JsonObject audio: JsonObject {
+        property bool mono: false           // every output in mono: stereo mixed down, the same on both sides (#177)
+        property string monoDevice: ""      // node.name of the device mono is over, put back at the next start
     }
 
     property JsonObject osd: JsonObject {
@@ -428,9 +456,14 @@ JsonAdapter {
         property string recordCodec: "auto" // auto (NVENC on NVIDIA, else VA-API, else x264) | nvenc | vaapi | x264
         property bool replay: false         // instant replay: the last seconds of the main screen kept in memory, Mod+Alt+G saves them (services/Capture)
         property int replaySec: 30
+        property string mediafixDir: ""     // "" = ~/Videos/MediaFix — «Prepare for DaVinci Resolve» (extras/mediafix: Strata, Nautilus, Quick Look's «for editing»)
         property int discordMb: 20          // «≤20 MB for Discord» (services/VideoGrab): the size a video is squeezed under
         property bool timelapse: false      // the day's timelapse: gpu-screen-recorder writes the main screen at a frame a second, glued at midnight (services/Timelapse)
         property int timelapseStep: 30      // a frame of the video every this many seconds of the day
+        property string momentsMic: ""      // the mic the timelapse's moments listen to (a PipeWire source; "" = the default one)
+        property string momentsAudio: ""    // the moments' sound for gpu-screen-recorder -a ("" = what you hear + momentsMic; a mixer's stream mix that has both: just that)
+        property string momentsEar: ""      // the night's ears, laughter and shouting: "<python> <worker> <model dir>" of an AudioSet tagger (scripts/timelapse.py)
+        property string momentsWhisper: ""  // the night's ears, the words: "<whisper-cli> <model>"
     }
 
     property JsonObject plugins: JsonObject {
@@ -454,6 +487,7 @@ JsonAdapter {
     }
 
     property JsonObject system: JsonObject {
+        property bool angelEar: true        // services/Bass hears through angel-ear; without the program, cava (Settings → Music and rhythm)
         property string terminal: "kitty"
         property bool convertRing: true     // Shift + right click on files in Strata: the conversion ring (services/Convert)
         property string fileManager: ""     // the Start menu's «Files»; "" = the default one (xdg-open: Strata)
@@ -468,6 +502,7 @@ JsonAdapter {
         property bool nautilusDefaults: false // angelOS Nautilus extensions + prefs applied once
         property bool strataDefaults: false // angelOS items in Strata's menu + its theme applied once (services/StrataSetup)
         property string qsWarned: ""        // the outdated Quickshell version already warned about (services/QsVersion)
+        property bool rebarWarned: false    // Resizable BAR off, already told; back to false once it is on (services/Care)
         property string primaryScreen: ""   // the main screen (widgets, the angel, the lock…); "" = the widest
         property bool primaryAsked: false   // asked once (MainScreenPrompt) where the main screen is, or it was picked already
         property var screenTune: ({})       // Monitor → Brightness and colour: {output: {brightness 0.3–1 (gamma), saturation −1…1 (NVIDIA vibrance)}} (services/ScreenTune)
@@ -488,6 +523,21 @@ JsonAdapter {
         property string beforeHell: ""      // never picked one: the cursor she replaced, put back by the angel
         property int beforeHellSize: 0
         property string beforeMac: ""       // the cursor the Golden Gate skin's arrow replaced (services/Cursors)
+        property bool motion: true          // the living pointer (angel-niri cursor_fx), any theme
+        property real motionSize: 2         // × the cursor size, whole numbers (pixels stay even)
+        property real motionSway: 1         // lean into motion (0–3)
+        property real motionBounce: 1       // click dip + ring (0–3)
+        property real motionShadow: 1       // shadow darkness (0–3)
+        property real motionShadowDist: 1   // how far the shadow falls (0–3; 1 = one art pixel)
+        property bool motionFineSize: false // the size in quarters (1.25×, 1.5×…): pixels of uneven width, smooth themes fine
+        property real motionBlur: 0         // smear when fast (0–3; 0 = none)
+        property real motionShadowSoft: 0   // shadow edges (0–4; 0 = a hard pixel silhouette)
+        property bool motionBeat: false     // the pointer hops on the music's kicks (angel-niri CursorKick)
+        property real motionBeatPower: 1    // how high it hops (0.3–3)
+        property bool camera: true          // Super+Ctrl+Shift+U zooms in and follows the pointer (angel-niri camera.rs)
+        property real cameraZoom: 1.8       // × (1.25–3.5)
+        property real cameraSmooth: 1       // how slowly it glides (0.3–3)
+        property real cameraBlur: 1         // smear of pans and zoom (0–3)
     }
 
     property JsonObject updates: JsonObject {
@@ -539,8 +589,6 @@ JsonAdapter {
         property bool show: true            // bar: an ampoule a device (only where a device reports its charge)
         property bool glyphs: true          // the device's icon next to its ampoule
         property string percent: "low"      // the number next to it: never | low | always
-        property bool keyboardAccent: false // the keyboard's lights follow the system's colour (services/Devices)
-        property var keyboardColors: []      // the colours last given to the keyboard's lights, newest first (Settings → Device driver)
         property int showBelow: 100         // on the bar only the devices at or below this % (100 = all of them)
         property string sort: "manual"      // manual (the list in Settings) | lowest (the emptiest first)
         property int max: 4                 // at most this many on the bar, the rest in the panel
@@ -593,6 +641,8 @@ JsonAdapter {
         property bool helper: true          // the pixel angel in a screen corner
         property string helperScreen: ""   // "" = the main screen (Shell.primaryScreen), "focus" = where the focus is
         property string helperTips: "rare" // off | rare | often
+        property bool nod: true             // the angel nods to the music's beat (services/Bass)
+        property bool lookAt: true          // her eyes follow the pointer (angel-niri: Niri.pointer)
         property bool helperGreeted: false
         property bool sparkles: true        // sparkle trail over the bare desktop
         property var sparkleScreens: []     // empty = every screen
@@ -648,7 +698,7 @@ JsonAdapter {
         property bool hellBar: true         // the bar while the demon rules: each style's hell version (HellBarFrame: the circle's stone at the edges, calm plates under the content; the dock stays as it is)
         property bool hellLyrics: true      // the bar's lyrics while the demon rules: hell's blackletter in the circle's colour, no typewriter, no animation
         property string angelSkin: ""       // the angel's colours from heaven's prayers: "" | moon | mint | gold (services/HeavenStars)
-        property string angelLook: "glitch" // glitch (cracked halo, pictures) | chibi (the first pictures) | adult (30×40 pixels) | mini (the first 20×21); kept as picked while the story shows her otherwise (Angel.angelLook)
+        property string angelLook: "glitch" // glitch (cracked halo, pictures) | chibi (the first pictures) | mini (the first 20×21); kept as picked while the story shows her otherwise (Angel.angelLook)
         property string demonLook: "glitch" // the same for the demon (glitch: the sleepless neon one)
         property real helperScale: 1.0      // 0.75–2.00: Ctrl + mouse wheel, 5 % a notch; rendered size capped to screen (Y2K → Helper → Size)
     }
@@ -752,6 +802,7 @@ JsonAdapter {
         property int hintsLeft: 3           // the first openings at rest show what the wheel, a drop and a right click do; ✕ = 0
         property bool privacyDot: true      // an orange (microphone) / green (camera) dot beside it while a program records (services/Sensors)
         property bool shotThumb: true       // a saved screenshot's picture in the pill for a few seconds: drag it out or onto the shelf
+        property bool shelf: false          // drag-and-drop storage and notes, shown on request
         property bool coverTint: true       // the pill's outline and the dancing bars in the colour of the song's cover
         property string anim: "steps"       // how the pill grows: steps (whole 8-bit jumps) | spring (a bounce)
         // the look (modules/halo HaloWindow `skin`): ears | notch | float | tamagotchi
@@ -858,11 +909,12 @@ JsonAdapter {
         property string view: "win11"
         property bool win11Once: false      // an install still on the old default (sidebar) moved to win11 once
         property string viewPicked: ""      // the view picked in the setup wizard — the player's first choice, kept when changed later
-        property string skin: "classic"     // classic angelOS | Windose desktop | stream studio
+        property string skin: "classic"     // classic angelOS | win10 (classic + Windows 10 tiles, Theme.win10) | Windose desktop | stream studio | goldengate
         // the Settings window's look (services/SettingsLook): win11 (the Windows 11 view, the default
         // while P5 is being redone) | p5 (the P5 window over the desk); asked once (SettingsLookPrompt)
         property string look: "win11"
         property bool lookAsked: false
+        property bool dollRest: true        // P5: the character stands as a flat silhouette at rest (off: always in her colours)
         property bool skinChosen: false     // the look was picked (the wizard, or the banner on the settings home)
         property var usage: ({})            // page id -> visits; "Everyday" on the home page follows it
         property var searchHistory: []      // what was searched and opened, newest first: [{q, title, page, icon}] (SettingsView: a click into the empty search shows it)
@@ -877,7 +929,25 @@ JsonAdapter {
         property real soundVolume: 0.5      // their volume, 0 … 1 (on top of the system's)
         property bool volumeSound: true     // the "pop" when the volume changes
         property string accent: "blue"      // blue | purple | pink | red | orange | yellow | green | graphite
+        property bool pixelCursor: false    // the skin's arrow as pixel art: angelOS Mac Pixel (services/Cursors)
+        property bool wallpaperTint: false  // the accent and a tint of everything from the wallpaper (PaletteGenerator)
+        property string wallpaperAccent: "" // the wallpaper's colour for Golden Gate, kept apart from appearance.customAccent
         property bool barBackground: false  // the menu bar on a band of its own ("Show menu bar background")
+        // the menu bar's shape: bar = one strip along the top (macOS's); islands = glass islands, the menus on
+        // the left and the status items on the right, the Halo between them if it is in the bar (modules/mac/MacMenuBar)
+        property string barStyle: "bar"
+        // the Halo as a part of the menu bar, in either style: in its middle at the bar's height, in the
+        // glass, never hiding by itself (the bar doesn't); off: the Halo of its own (Settings → Halo)
+        property bool haloInBar: false
+        // this screen's desks in the menu bar (modules/mac/MacDesks): off | numbers | dots; a click goes to
+        // the desk, the wheel switches, a right click opens Mission Control, "+" opens a new desk (Desktop)
+        property string barDesks: "off"
+        property string barDesksAt: "icons"     // where: left (before the emblem) | icons (left of the status icons) | clock (by the clock)
+        property string barDesksLit: "all"      // all (the one in front filled, the empty ones paler, one asking for you red) | current | none
+        // a button for the overview in the menu bar: off | niri (niri's overview, Control Center's
+        // Mission Control) | mission (angelOS's Mission Control); where, as barDesksAt
+        property string barOverview: "off"
+        property string barOverviewAt: "icons"
         property bool appMenus: true        // the focused app's own menus in the menu bar (scripts/appmenu.py)
         // Qt apps' menus in the menu bar too: the AppMenu registrar on the bus, so Qt apps started
         // while it is there export their menu bar and hide their own. Off: Qt apps keep their own menus
@@ -887,11 +957,24 @@ JsonAdapter {
         property var ownFrameApps: ["org.telegram.desktop", "TelegramDesktop", "com.ayugram.desktop", "io.github.kotatogram", "org.materialgram.desktop"]
         property bool keys: false           // Mac-style shortcuts: Golden Gate's key profile (cfg/keybinds-macos.kdl, services/KeyProfile) — offered, never imposed
         property string minimizeEffect: "genie" // genie | scale — how a window goes to the Dock (modules/mac/MacMinimizeFx)
+        // what the green light of angel-niri's title bars does: fullscreen (onto a workspace of its own,
+        // over the menu bar and the Dock, as on a Mac) | maximize (the room between the menu bar and the
+        // Dock, the title bar and its lights kept)
+        property string greenButton: "fullscreen"
+        // the desks in niri's overview (modules/mac/MacOverviewCard): glass = each a card of the skin's
+        // glass, its edge lit (the workspaces themselves are clear: the wallpaper is in the backdrop);
+        // clear = only their windows over the wallpaper, as niri draws them
+        property string overviewDesks: "glass"
         property int dockSize: 48           // Dock icons, logical px
         property bool dockMagnify: true     // icons grow under the pointer
         property int dockMagnifySize: 96    // the icon right under the pointer, logical px (dockSize..128)
+        property int dockSpacing: 10        // between the Dock's icons, % of an icon (MacDock)
+        property int dockPadding: 14        // inside the slab around the icons, % of an icon
         property bool dockMacIcons: true    // MacTahoe's icons in the Dock (DockIcons, scripts/mac-icons.py)
         property bool dockAutohide: false
+        // a click on the app in front minimizes its focused window (as the pixel taskbar does);
+        // off, as on a Mac: the click goes to its next window
+        property bool dockClickMinimizes: false
         property string dockPosition: "bottom" // bottom | left | right — the screen's edge the Dock stands on
         property var dockApps: []           // desktop ids in the Dock; empty: Start's pinned apps
         property string font: ""            // "" = Inter (open, drawn close to SF Pro); any installed family

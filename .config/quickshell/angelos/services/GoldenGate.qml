@@ -19,15 +19,33 @@ Singleton {
     // the skin is chosen (also while the first-run wizard holds the desktop)
     readonly property bool chosen: Config.ready && Config.settingsUi.skin === "goldengate"
     readonly property bool on: chosen
+    property var morphHandler: null  // the skin-morph plugin animates Classic <-> Golden Gate
+    function setSkin(s) {
+        if (morphHandler && morphHandler.morph(s))
+            return;
+        Config.settingsUi.skin = s;
+    }
     readonly property bool hell: on && Angel.demon
-    readonly property bool dark: hell || Theme.dark
+    readonly property bool dark: hell || (Serp.on ? Serp.base.hslLightness < 0.5 : Theme.dark)  // serp-skin
 
     // ---- measures (HIG: menu bar 24 pt, body text 13 pt, menus 13 pt on 22 pt rows) ----
     readonly property real s: Theme.fs
     function px(v) {
         return Math.round(v * s);
     }
-    readonly property int barHeight: px(24)
+    // the islands menu bar (Config.mac.barStyle): glass pills held a little off the top edge: the
+    // menus on the left, the status items on the right
+    readonly property bool islands: on && Config.mac.barStyle === "islands"
+    // the Halo in the middle of the bar (Config.mac.haloInBar), either style: the bar is as tall as
+    // its closed pill (Halo.pillHeight), which HaloWindow then centres in it
+    readonly property bool haloInBar: on && Config.mac.haloInBar && !!Config.halo.enabled
+    readonly property int haloPill: haloInBar && Halo.pillHeight > 0 ? Halo.pillHeight : 0
+    readonly property int islandGap: px(6)
+    readonly property int islandHeight: Math.max(px(28), haloPill)
+    // what the menu bar keeps from the windows; the menus and panels hang under it
+    readonly property int barHeight: islands ? islandGap * 2 + islandHeight : Math.max(px(24), haloPill + px(4))
+    // niri's overview zoom, set in templates/niri-mac.kdl (MacOverviewCard's edge and corners)
+    readonly property real overviewZoom: 0.5
     readonly property int textSize: px(13)
     readonly property int smallSize: px(11)
     readonly property int menuRow: px(22)
@@ -43,18 +61,18 @@ Singleton {
 
     // ---- colours ----
     // the accent of Appearance (macOS 26/27 values, Theme.macAccents); hell's own in hell
-    readonly property color accent: hell ? Theme.hellAccent : Theme.macAccent
+    readonly property color accent: hell ? Theme.hellAccent : Serp.on ? Serp.accent : Theme.macAccent  // serp-skin
     readonly property color accentText: "#ffffff"
-    readonly property color label: hell ? Theme.hellText : dark ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.86)
-    readonly property color secondaryLabel: hell ? Theme.hellTextDim : dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.5)
-    readonly property color tertiaryLabel: dark ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(0, 0, 0, 0.26)
-    readonly property color separator: dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.1)
-    readonly property color windowBg: hell ? Theme.hellBody : dark ? "#1e1e1e" : "#f5f5f5"
-    readonly property color contentBg: hell ? Theme.hellFace : dark ? "#232323" : "#ffffff"
-    readonly property color sidebarBg: hell ? Theme.hellSunken : dark ? "#2a2a2a" : "#e9e9e9"
-    readonly property color groupBg: hell ? Theme.hellFaceAlt : dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035)
-    readonly property color controlBg: dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.06)
-    readonly property color hoverBg: dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.07)
+    readonly property color label: hell ? Theme.hellText : Serp.on ? Serp.text : dark ? Qt.rgba(1, 1, 1, 0.88) : Qt.rgba(0, 0, 0, 0.86)  // serp-skin
+    readonly property color secondaryLabel: hell ? Theme.hellTextDim : Serp.on ? Serp.subtext1 : dark ? Qt.rgba(1, 1, 1, 0.55) : Qt.rgba(0, 0, 0, 0.5)  // serp-skin
+    readonly property color tertiaryLabel: Serp.on ? Serp.overlay : dark ? Qt.rgba(1, 1, 1, 0.3) : Qt.rgba(0, 0, 0, 0.26)  // serp-skin
+    readonly property color separator: Serp.on ? Qt.alpha(Serp.text, 0.1) : dark ? Qt.rgba(1, 1, 1, 0.12) : Qt.rgba(0, 0, 0, 0.1)  // serp-skin
+    readonly property color windowBg: hell ? Theme.hellBody : Theme.macTinted(dark ? "#1e1e1e" : "#f5f5f5")
+    readonly property color contentBg: hell ? Theme.hellFace : Theme.macTinted(dark ? "#232323" : "#ffffff")
+    readonly property color sidebarBg: hell ? Theme.hellSunken : Theme.macTinted(dark ? "#2a2a2a" : "#e9e9e9")
+    readonly property color groupBg: hell ? Theme.hellFaceAlt : Serp.on ? Qt.alpha(Serp.surface0, 0.55) : dark ? Qt.rgba(1, 1, 1, 0.05) : Qt.rgba(0, 0, 0, 0.035)  // serp-skin
+    readonly property color controlBg: Serp.on ? Qt.alpha(Serp.surface1, 0.8) : dark ? Qt.rgba(1, 1, 1, 0.14) : Qt.rgba(0, 0, 0, 0.06)  // serp-skin
+    readonly property color hoverBg: Serp.on ? Serp.hover : dark ? Qt.rgba(1, 1, 1, 0.1) : Qt.rgba(0, 0, 0, 0.07)  // serp-skin
     // Liquid Glass: the material of the menu bar's menus, the Dock, Control Center, Spotlight, the
     // banners and the widgets. Golden Gate's slider goes from clear to tinted (Config.mac.glass).
     // Behind it niri blurs and saturates what is under the surface (BackgroundEffect +
@@ -63,15 +81,16 @@ Singleton {
     readonly property real tint: Math.max(0, Math.min(1, Config.mac.glass))
     // "Reduce transparency" (Accessibility, like macOS's): solid tint, no blur, no rim effect
     readonly property bool reduceTransparency: Config.ready && Config.mac.reduceTransparency
-    // niri-game-mode is on (a fullscreen window; cfg/game-mode.kdl "effects off"): it turns niri's
-    // blur off for angelOS's layers too, the glass goes solid and the shader is unloaded
+    // niri-game-mode is on (a fullscreen window; cfg/game-mode.kdl "effects off") or the eco mode
+    // ("no blur"): either turns niri's blur off for angelOS's layers too, the glass goes solid
+    // and the shader is unloaded
     property bool gameMode: false
     FileView {
         path: Config.home + "/.config/niri/cfg/game-mode.kdl"
         printErrors: false
         watchChanges: true
         onFileChanged: reload()
-        onLoaded: root.gameMode = text().indexOf("effects off") >= 0
+        onLoaded: root.gameMode = /effects off|no blur/.test(text())
         onLoadFailed: root.gameMode = false
     }
     // the glass itself (clear, rim, saturation) — else the solid fallback
@@ -82,28 +101,44 @@ Singleton {
         // no blur behind it (Settings → blur off, Reduce transparency, game mode): nearly opaque, as
         // macOS's Reduce Transparency — clear glass over unblurred windows can't be read
         const a = (blurOn ? 0.26 + tint * 0.62 : 0.94) + (extra || 0);
+        if (!hell && Theme.macTint) {  // the glass leans toward the wallpaper too
+            const g = Theme.mix(dark ? Qt.rgba(0.12, 0.12, 0.13, 1) : Qt.rgba(0.97, 0.97, 0.975, 1), Theme.macSeed, dark ? 0.12 : 0.08);
+            return Qt.rgba(g.r, g.g, g.b, Math.min(0.97, a));
+        }
         return hell ? Qt.rgba(0.07, 0.03, 0.03, Math.min(0.97, a + 0.1)) : dark ? Qt.rgba(0.12, 0.12, 0.13, Math.min(0.97, a)) : Qt.rgba(0.97, 0.97, 0.975, Math.min(0.97, a));
     }
     readonly property color glassFill: glass(0)
+    // the menu bar's own glass: its band, the islands, the Halo in it
+    readonly property color barGlass: glass(0.1)
 
     // ---- the skin's settings: their limits, and "Reset the theme" (Settings → Appearance) ----
     // every number has a range and every choice a list (Settings shows the same ones): a value out
     // of them — settings.json edited by hand, an older version — goes back into them, never to 0
     readonly property var limits: ({
-            "mac.glass": [0, 1],
-            "mac.soundVolume": [0, 1],
-            "mac.dockSize": [32, 96],
-            "mac.dockMagnifySize": [32, 128],
+            "appearance.darkFrom": [0, 23],
             "appearance.fontScale": [1, 2],
             "appearance.lightFrom": [0, 23],
-            "appearance.darkFrom": [0, 23]
+            "mac.dockMagnifySize": [32, 128],
+            "mac.dockSpacing": [0, 50],
+            "mac.dockPadding": [0, 40],
+            "mac.dockSize": [32, 96],
+            "mac.glass": [0, 1],
+            "mac.soundVolume": [0, 1]
         })
     readonly property var choices: ({
-            "mac.accent": ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"],
-            "mac.minimizeEffect": ["genie", "scale"],
-            "mac.dockPosition": ["bottom", "left", "right"],
             "appearance.mode": ["light", "dark", "auto"],
-            "desktop.widgetStyle": ["auto", "pixel", "mac"]
+            "desktop.widgetStyle": ["auto", "pixel", "mac"],
+            "mac.accent": ["blue", "purple", "pink", "red", "orange", "yellow", "green", "graphite"],
+            "mac.barDesks": ["off", "numbers", "dots"],
+            "mac.barDesksAt": ["left", "icons", "clock"],
+            "mac.barDesksLit": ["all", "current", "none"],
+            "mac.barOverview": ["off", "niri", "mission"],
+            "mac.barOverviewAt": ["left", "icons", "clock"],
+            "mac.barStyle": ["bar", "islands"],
+            "mac.dockPosition": ["bottom", "left", "right"],
+            "mac.greenButton": ["fullscreen", "maximize"],
+            "mac.minimizeEffect": ["genie", "scale"],
+            "mac.overviewDesks": ["glass", "clear"]
         })
     // the screen edge the Dock stands on
     readonly property string dockEdge: choices["mac.dockPosition"].includes(Config.mac.dockPosition) ? Config.mac.dockPosition : "bottom"
@@ -129,14 +164,58 @@ Singleton {
                 fix(path, Config.defaultOf(path));
         }
     }
-    // (any of them changed, also from the file: checked once things settle)
-    readonly property string _watched: Config.ready ? JSON.stringify([Config.mac.glass, Config.mac.soundVolume, Config.mac.dockSize, Config.mac.dockMagnifySize, Config.mac.accent, Config.mac.minimizeEffect, Config.mac.dockPosition, Config.appearance.mode, Config.appearance.fontScale, Config.desktop.widgetStyle]) : ""
+    // (any of them changed, also from the file: checked once things settle; every key of limits
+    // and choices, so a new one is watched with no list of its own)
+    readonly property string _watched: Config.ready ? JSON.stringify(Object.keys(limits).concat(Object.keys(choices)).map(path => {
+            const [sec, key] = path.split(".");
+            return Config[sec][key];
+        })) : ""
     on_WatchedChanged: if (_watched)
         Qt.callLater(sanitize)
     // what "Reset the theme" puts back: what the skin's own pages show (Dock, Appearance,
     // Wallpaper, Widgets' style, Windows, the Mac keys). The apps kept in the Dock stay (they are
     // yours, not a setting: Dock → "Reset the order"), and so does the skin itself
-    readonly property var themeKeys: ["mac.glass", "mac.accent", "mac.barBackground", "mac.appMenus", "mac.keys", "mac.minimizeEffect", "mac.dockSize", "mac.dockMagnify", "mac.dockMagnifySize", "mac.dockMacIcons", "mac.dockAutohide", "mac.dockPosition", "mac.font", "mac.wallpaper", "mac.reduceTransparency", "mac.sounds", "mac.soundVolume", "mac.volumeSound", "appearance.mode", "appearance.lightFrom", "appearance.darkFrom", "appearance.blur", "appearance.fontScale", "desktop.widgetStyle"]
+    // (one a line, in order: a new setting is a line of its own)
+    readonly property var themeKeys: [
+        "appearance.blur",
+        "appearance.darkFrom",
+        "appearance.fontScale",
+        "appearance.lightFrom",
+        "appearance.mode",
+        "desktop.widgetStyle",
+        "mac.accent",
+        "mac.wallpaperTint",
+        "mac.pixelCursor",
+        "mac.appMenus",
+        "mac.barBackground",
+        "mac.barDesks",
+        "mac.barDesksAt",
+        "mac.barDesksLit",
+        "mac.barOverview",
+        "mac.barOverviewAt",
+        "mac.barStyle",
+        "mac.dockAutohide",
+        "mac.dockClickMinimizes",
+        "mac.dockMacIcons",
+        "mac.dockMagnify",
+        "mac.dockMagnifySize",
+        "mac.dockSpacing",
+        "mac.dockPadding",
+        "mac.dockPosition",
+        "mac.dockSize",
+        "mac.font",
+        "mac.glass",
+        "mac.greenButton",
+        "mac.haloInBar",
+        "mac.keys",
+        "mac.minimizeEffect",
+        "mac.overviewDesks",
+        "mac.reduceTransparency",
+        "mac.soundVolume",
+        "mac.sounds",
+        "mac.volumeSound",
+        "mac.wallpaper"
+    ]
     function resetTheme() {
         return Config.resetKeys(themeKeys);
     }
@@ -355,13 +434,13 @@ Singleton {
     function barInk(screenName) {
         if (hell)
             return Theme.hellText;
-        if (Config.mac.barBackground)
+        if (Config.mac.barBackground || islands)
             return label;
         const l = barLight[screenName];
         return l === undefined ? (dark ? "#ffffff" : "#000000") : l > 0.6 ? Qt.rgba(0, 0, 0, 0.86) : "#ffffff";
     }
     function barBand(screenName) {
-        return Config.mac.barBackground ? glass(0.1) : "transparent";
+        return Config.mac.barBackground ? barGlass : "transparent";
     }
     // which wallpaper is under each bar right now
     readonly property var barWalls: {

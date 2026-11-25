@@ -14,6 +14,8 @@ PxMenu {
     required property Item anchorItem
     property bool above: true
     property var handle: null
+    // the tray item itself: its menu ends with «На панель» / «Убрать с панели» (#136)
+    property var tray: null
 
     // An app sends its menu items over DBus after the menu is asked for, sometimes in
     // several bursts. The menu shows once the items have stopped coming; one that still
@@ -31,10 +33,15 @@ PxMenu {
             PopupManager.toggle(root);
             return;
         }
-        if (!handle)
+        if (!handle && !tray)
             return;
         opening = true;
         openingSince = Date.now();
+        // let go and take it again: AboutToShow goes out at every opening, so items an app changes
+        // only then (Telegram's «turn notifications off/on») are not stale
+        const held = handle;
+        handle = null;
+        handle = held;
         settle.restart();
     }
     onItemsChanged: {
@@ -66,7 +73,18 @@ PxMenu {
         id: opener
         menu: root.handle
     }
-    items: entriesOf(opener.children)
+    items: {
+        const own = root.handle ? entriesOf(opener.children) : [];
+        if (!root.tray)
+            return own;
+        const t = root.tray, on = BarLayout.pinned(t);
+        return own.concat(own.length ? [{
+                    "separator": true
+                }] : [], [{
+                    "label": on ? I18n.t("Убрать с панели", "Unpin from the bar") : I18n.t("На панель", "Pin to the bar"),
+                    "run": () => BarLayout.pinTray(t, !on)
+                }]);
+    }
     // the app's items as menu entries; read in a binding, so a changed label rebuilds them
     function entriesOf(model) {
         return Array.from(model ? model.values : []).map(e => e.isSeparator ? {
@@ -112,6 +130,9 @@ PxMenu {
                 return;
             root.openers.forEach(o => o.destroy());
             root.openers = [];
+            // closed: nobody holds the app's menu (a pinned icon has a TrayMenu of its own)
+            if (!root.opening)
+                root.handle = null;
         }
     }
 

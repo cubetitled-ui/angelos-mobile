@@ -12,7 +12,7 @@ Singleton {
     readonly property string socketPath: Quickshell.env("NIRI_SOCKET")
     readonly property bool available: socketPath !== ""
 
-    property var workspaces: []       // sorted by output, idx; without the hidden ones (below)
+    property var workspaces: []       // sorted by output, idx; without the hidden ones (below) and desk 0
     // every workspace, the hidden ones too: a workspace named hiddenPrefix + output holds the
     // windows minimized on that output (services/Minimize — niri itself has no minimizing); the
     // shell's lists of desktops leave it out
@@ -37,6 +37,9 @@ Singleton {
         return w.app_id === "org.quickshell" && w.title === plateTitle;
     }
     property var windows: []
+    // Task buttons depend on window state and tiling order. Keep their input stable while
+    // the full window list follows size and position changes for other consumers.
+    property var taskWindows: []
     // niri's screencasts (CastsChanged…): who takes the screen now — Sensors' screen dot
     property var casts: []
     // angel-niri (our fork) minimizes for itself: a window reports is_minimized and is out of every
@@ -58,8 +61,35 @@ Singleton {
             minimizeProbed = true;
         }, true);
     }
-    Component.onCompleted: if (available)
-        _probeMinimize()
+    // angel-niri keeps a clean desk above desk 1 (set-desk-zero; the owner, 30.10: always on, no
+    // switch): niri numbers it 0 and the desks with windows stay 1…N. It is left out of
+    // `workspaces` — every list of desks and every "desk N" stays as it was — and asked for
+    // through zeroDesk(); a window put on it makes it desk 1 (deskZeroTaken). Stock niri: none
+    property bool deskZero: false
+    function zeroDesk(output) {
+        return allWorkspaces.find(w => w.output === output && w.idx === 0) || null;
+    }
+    // desk 0 of `output` became desk 1, every desk there one number on: what the shell keeps by
+    // "output:number" (names, wallpapers) goes along with its desk
+    signal deskZeroTaken(string output)
+    function shiftDeskKeys(map, output) {
+        const out = {};
+        for (const k in map || {}) {
+            const m = k.match(/^(.*):([0-9]+)$/);
+            out[m && m[1] === output ? output + ":" + (Number(m[2]) + 1) : k] = map[k];
+        }
+        return out;
+    }
+    Component.onCompleted: if (available) {
+        _probeMinimize();
+        request({
+            "Action": {
+                "SetDeskZero": {
+                    "on": true
+                }
+            }
+        }, (ok, err) => deskZero = !err, true);
+    }
     property int focusedWindowId: -1
     // A title alone changes many times a second (a terminal's spinner, a player's track):
     // it is patched into its window in place and announced by this tick only, so the
@@ -95,6 +125,14 @@ Singleton {
     // angel-niri, stacking mode: a right click on a window's title bar, at `pos` on `output`
     // (logical px) — Shell.desktopMenus opens the window's menu there
     signal windowMenuRequested(int id, string output, var pos, bool green)
+    // angel-niri: a floating window snapped to a part of its screen, or left it (zone "") — Snap
+    // Assist (services/SnapAssist); area: [x, y, w, h], the room the parts divide
+    signal windowSnapped(int id, string output, string zone, var area)
+    // angel-niri: a floating window dragged near the top of a screen (pos [x, y]), away again
+    // (pos null) or let go there (dropped) — the snap bar (services/SnapAssist)
+    signal windowDraggedNearTop(int id, string output, var pos, bool dropped)
+    // angel-niri's desk throw: when each thrown window lands, hits or drops ({output, pos, in_ms, far, bottom})
+    signal desksThrown(var hits)
     signal layoutSwitched(string name)
     signal configLoaded(bool failed)
     signal windowClosed(int id)
@@ -123,7 +161,7 @@ Singleton {
         return workspaces.filter(w => w.output === output);
     }
     function activeWorkspace(output) {
-        return workspaces.find(w => w.output === output && w.is_active) || null;
+        return workspaces.find(w => w.output === output && w.is_active) || allWorkspaces.find(w => w.output === output && w.is_active && w.idx === 0) || null;
     }
     function windowsOn(wsId) {
         return windows.filter(w => w.workspace_id === wsId);
@@ -151,6 +189,16 @@ Singleton {
         request({
             "Action": body
         });
+    }
+    // angel-niri's Desktop: the empty desk it keeps at the end, in front (with the window if one
+    // is given); left empty, it is hidden again (WindowConfig.newDeskShown)
+    function openSpareDesk(output, windowId) {
+        const a = {
+            "output": output
+        };
+        if (windowId !== undefined)
+            a.window = windowId;
+        action("OpenSpareWorkspace", a);
     }
     function focusWorkspace(id) {
         action("FocusWorkspace", {
@@ -219,6 +267,21 @@ Singleton {
     }
     function toggleOverview() {
         action("ToggleOverview", {});
+    }
+
+    // angel-niri: where the pointer is ({output, x, y} in the output, or null); stock niri
+    // answers Err, pointerKnown turns false and nobody asks again
+    // (pointerSeen: it answered — the same angel-niri has press/release binds, services/Chalk)
+    property bool pointerKnown: true
+    property bool pointerSeen: false
+    function pointer(cb) {
+        request("PointerPosition", (r, err) => {
+            if (err)
+                pointerKnown = false;
+            else
+                pointerSeen = true;
+            cb(r ? r.PointerPosition : null);
+        }, true);
     }
 
     // one request per connection (niri closes the socket after replying)
@@ -306,6 +369,34 @@ Singleton {
         return true;
     }
 
+    function _sameTaskPosition(a, b) {
+        const pa = a && a.pos_in_scrolling_layout;
+        const pb = b && b.pos_in_scrolling_layout;
+        return pa && pb ? pa[0] === pb[0] && pa[1] === pb[1] : !pa && !pb;
+    }
+
+    function _sameTaskWindow(a, b) {
+        return a.app_id === b.app_id && a.workspace_id === b.workspace_id && a.is_focused === b.is_focused
+            && a.is_urgent === b.is_urgent && a.is_shaded === b.is_shaded && a.is_minimized === b.is_minimized
+            && a.left_output === b.left_output && _sameTaskPosition(a.layout, b.layout);
+    }
+
+    function _publishWindows(list, tasksChanged = true) {
+        windows = list;
+        if (tasksChanged)
+            taskWindows = list;
+    }
+
+    function _updateWindowTitle(window, title) {
+        if (window.title === title)
+            return;
+        window.title = title;
+        const task = taskWindows.find(w => w.id === window.id);
+        if (task && task !== window)
+            task.title = title;
+        titleTick++;
+    }
+
     // While a window is dragged with Mod + mouse (niri's interactive move) niri reports it on
     // no workspace (workspace_id null) until it is dropped: the taskbar, Alt+Tab and the
     // window menu would lose it mid-drag. It keeps its last workspace, marked `moving`.
@@ -331,8 +422,11 @@ Singleton {
     }
 
     function _setWorkspaces(list) {
+        const taken = allWorkspaces.filter(w => w.idx === 0 && list.some(x => x.id === w.id && x.idx === 1 && x.output === w.output)).map(w => w.output);
         allWorkspaces = list.slice().sort((a, b) => a.output === b.output ? a.idx - b.idx : (a.output < b.output ? -1 : 1));
-        workspaces = allWorkspaces.filter(w => !isHidden(w));
+        workspaces = allWorkspaces.filter(w => !isHidden(w) && w.idx !== 0);
+        for (const output of taken)
+            deskZeroTaken(output);
     }
 
     function _handle(line) {
@@ -370,7 +464,7 @@ Singleton {
                 if (ready && switched && isHidden(target))
                     hiddenActivated(target, from);
                 else if (ready && switched)
-                    workspaceActivated(workspaces.find(w => w.id === d.id), d.focused);
+                    workspaceActivated(allWorkspaces.find(w => w.id === d.id), d.focused);
                 break;
             }
         case "WorkspaceActiveWindowChanged":
@@ -392,7 +486,7 @@ Singleton {
                 plateWindowId = plate ? plate.id : -1;
                 plateWindowWs = plate ? plate.workspace_id : -1;
             }
-            windows = d.windows.filter(w => !root._isCast(w) && !root._isPlate(w)).map(w => _keepWorkspace(w, windows.find(o => o.id === w.id)));
+            _publishWindows(d.windows.filter(w => !root._isCast(w) && !root._isPlate(w)).map(w => _keepWorkspace(w, windows.find(o => o.id === w.id))));
             {
                 const f = d.windows.find(w => w.is_focused);
                 focusedWindowId = f ? f.id : -1;
@@ -413,24 +507,26 @@ Singleton {
                 const old = windows.find(w => w.id === d.window.id);
                 const next = _keepWorkspace(d.window, old);
                 if (old && _sameBesidesTitle(old, next)) {
-                    if (old.title !== next.title) {
-                        old.title = next.title;
-                        titleTick++;
-                    }
+                    _updateWindowTitle(old, next.title);
                     break;
                 }
                 const list = windows.filter(w => w.id !== d.window.id);
                 const isNew = !old;
+                let tasksChanged = isNew || !_sameTaskWindow(old, next);
                 list.push(next);
                 if (d.window.is_focused) {
                     focusedWindowId = d.window.id;
                     for (let i = 0; i < list.length; i++)
-                        if (list[i].id !== d.window.id && list[i].is_focused)
+                        if (list[i].id !== d.window.id && list[i].is_focused) {
                             list[i] = Object.assign({}, list[i], {
                                 "is_focused": false
                             });
+                            tasksChanged = true;
+                        }
                 }
-                windows = list;
+                if (!tasksChanged)
+                    _updateWindowTitle(old, next.title);
+                _publishWindows(list, tasksChanged);
                 if (isNew && ready)
                     windowOpened(d.window.id);
                 break;
@@ -443,6 +539,18 @@ Singleton {
             if (ready)
                 windowMenuRequested(d.id, d.output || "", d.pos || [0, 0], !!d.green);
             break;
+        case "WindowDraggedNearTop":
+            if (ready)
+                windowDraggedNearTop(d.id, d.output || "", d.pos || null, !!d.dropped);
+            break;
+        case "WindowSnapped":
+            if (ready)
+                windowSnapped(d.id, d.output || "", d.zone || "", d.area || [0, 0, 0, 0]);
+            break;
+        case "DesksThrown":
+            if (ready)
+                desksThrown(d.throws || []);
+            break;
         case "WindowClosed":
             if (d.id === castWindowId) {
                 castWindowId = -1;
@@ -452,7 +560,7 @@ Singleton {
                 plateWindowId = -1;
                 plateWindowWs = -1;
             }
-            windows = windows.filter(w => w.id !== d.id);
+            _publishWindows(windows.filter(w => w.id !== d.id));
             if (ready)
                 windowClosed(d.id);
             if (focusedWindowId === d.id)
@@ -460,28 +568,35 @@ Singleton {
             break;
         case "WindowFocusChanged":
             focusedWindowId = d.id === null ? -1 : d.id;
-            windows = windows.map(w => w.is_focused === (w.id === d.id) ? w : Object.assign({}, w, {
+            _publishWindows(windows.map(w => w.is_focused === (w.id === d.id) ? w : Object.assign({}, w, {
                     "is_focused": w.id === d.id
-                }));
+                })));
             break;
         case "WindowFocusTimestampChanged":
-            windows = windows.map(w => w.id === d.id ? Object.assign({}, w, {
+            _publishWindows(windows.map(w => w.id === d.id ? Object.assign({}, w, {
                     "focus_timestamp": d.focus_timestamp
-                }) : w);
+                }) : w), false);
             break;
         case "WindowUrgencyChanged":
-            windows = windows.map(w => w.id === d.id ? Object.assign({}, w, {
+            _publishWindows(windows.map(w => w.id === d.id ? Object.assign({}, w, {
                     "is_urgent": d.urgent
-                }) : w);
+                }) : w));
             break;
         case "WindowLayoutsChanged":
             {
                 const map = {};
                 for (const [id, layout] of d.changes)
                     map[id] = layout;
-                windows = windows.map(w => map[w.id] ? Object.assign({}, w, {
-                        "layout": map[w.id]
-                    }) : w);
+                let tasksChanged = false;
+                const list = windows.map(w => {
+                    const layout = map[w.id];
+                    if (!layout)
+                        return w;
+                    if (!_sameTaskPosition(w.layout, layout))
+                        tasksChanged = true;
+                    return Object.assign({}, w, { "layout": layout });
+                });
+                _publishWindows(list, tasksChanged);
                 break;
             }
         case "KeyboardLayoutsChanged":

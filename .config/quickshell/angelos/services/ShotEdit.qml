@@ -1,4 +1,5 @@
 pragma Singleton
+pragma ComponentBehavior: Bound
 
 import QtQuick
 import Quickshell
@@ -21,17 +22,23 @@ Singleton {
 
     property string path: ""                 // the shot in the corner / in the editor
     property string screenName: ""
-    property bool temp: false                // only copied: the PNG is ours (shotsDir), not in the folders
+    property bool temp: false                // the PNG is ours (shotsDir), not in the folders
     property bool thumb: false               // the corner's picture is up
     property string at: "bottom-right"       // where it is (widgets/Place.js names): capture.shotPreviewAt, or a free place
     property bool editing: false             // the editor's window is open
     property var sessions: ({})              // path → {base, items, undo, redo, temp}: the work on each shot
     property var recentShots: []             // newest first: the folder's and the copied ones
     property string error: ""
+    property var privacyScan: null
+    property var reviewMasks: null
+    property var scanner: null
+    readonly property bool copyingMasked: maskedCopy.running
     readonly property bool wanted: Config.capture.shotPreview !== false
     readonly property string shotsDir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/angelos/shots"
+    readonly property bool draft: temp && path.startsWith(shotsDir + "/shot-draft-")
     readonly property string dir: (Quickshell.env("XDG_RUNTIME_DIR") || "/tmp") + "/angelos/shot-edit"
     readonly property string script: Quickshell.shellPath("scripts/shot_edit.py")
+    readonly property string privacyScript: Quickshell.shellPath("scripts/shot_privacy.py")
     readonly property string folder: (Config.capture.shotDir || "~/Pictures/Screenshots").replace(/^~/, Quickshell.env("HOME"))
     // a new picture in the editor's window (the editor loads its session)
     signal opened(string path)
@@ -54,15 +61,71 @@ Singleton {
         // privacy on stream too: the owner wants the picture always (19.10)
         if (!wanted)
             return;
-        // copied shots of an hour ago go (the runtime dir is memory)
-        if (isTemp)
-            Quickshell.execDetached(["find", shotsDir, "-maxdepth", "1", "-name", "shot-*.png", "-mmin", "+60", "-delete"]);
         path = p;
         temp = !!isTemp;
+        if (temp)
+            pruneTempShots();
         screenName = screen || "";
         at = placeOn(screenName);
+        privacyScan = null;
+        if (scanner)
+            scanner.destroy();
+        scanner = privacyScanner.createObject(root, {"source": p});
         thumb = false;
         thumb = true;
+    }
+    Component {
+        id: privacyScanner
+        Process {
+            id: scan
+            required property string source
+            command: ["python3", root.privacyScript, "scan", source]
+            running: true
+            stdout: StdioCollector {
+                id: answer
+            }
+            onExited: code => {
+                if (root.scanner === scan) {
+                    let result = {"failed": true, "boxes": []};
+                    if (code === 0) {
+                        try {
+                            result = JSON.parse(answer.text);
+                        } catch (e) {}
+                    }
+                    if (root.path === scan.source) {
+                        result.source = scan.source;
+                        root.privacyScan = result;
+                    }
+                    root.scanner = null;
+                }
+                Qt.callLater(scan.destroy);
+            }
+        }
+    }
+    function copyMasked() {
+        if (copyingMasked || !privacyScan || privacyScan.source !== path || !privacyScan.boxes.length)
+            return;
+        maskedCopy.source = path;
+        maskedCopy.command = ["python3", privacyScript, "copy", path, JSON.stringify(privacyScan.boxes)];
+        maskedCopy.running = true;
+    }
+    Process {
+        id: maskedCopy
+        property string source: ""
+        onExited: code => {
+            if (root.path !== source)
+                return;
+            if (code === 0)
+                root.dismiss();
+            root.say(code === 0 ? I18n.t("Снимок с плашками скопирован", "Masked screenshot copied") : I18n.t("Не удалось скопировать снимок с плашками", "Could not copy the masked screenshot"));
+        }
+    }
+    function review() {
+        if (privacyScan && privacyScan.source === path)
+            edit(path, privacyScan.boxes);
+    }
+    function pruneTempShots() {
+        Quickshell.execDetached(["find", shotsDir, "-maxdepth", "1", "-name", "shot-*.png", "!", "-path", path, "-mmin", "+60", "-delete"]);
     }
     // where the picture goes: the place picked in Settings, or ("auto") the first of the corners
     // and sides that the angel, the desktop widgets and the notifications' corner leave free
@@ -103,7 +166,8 @@ Singleton {
     }
     // the editor on a shot (none: the last one, else the newest in the folder); its window comes
     // up, or the open one takes it
-    function edit(p) {
+    function edit(p, masks) {
+        Achievements.note("explore", "shotedit");
         if (p) {
             path = p;
             temp = p.indexOf(shotsDir + "/") === 0;
@@ -116,7 +180,10 @@ Singleton {
         }
         thumb = false;
         error = "";
+        reviewMasks = masks === undefined ? null : masks;
         editing = true;
+        if (draft)
+            pruneTempShots();
         loadRecent();
         opened(path);
     }
@@ -237,9 +304,10 @@ Singleton {
         }
     }
     // the finished picture on the clipboard
-    function copyFile(file) {
+    function copyFile(file, silent) {
         Quickshell.execDetached(["sh", "-c", 'wl-copy --type image/png < "$1"', "sh", file]);
-        say(I18n.t("Картинка скопирована", "Picture copied"));
+        if (!silent)
+            say(I18n.t("Картинка скопирована", "Picture copied"));
     }
     // the finished picture kept: over the shot, or a copied one into the folder (as a new screenshot)
     // silent: no notification of its own (the editor's Copy saves its changes too, and says "copied")
@@ -250,7 +318,7 @@ Singleton {
             // save failed, and took the next real screenshot for this one)
             const from = path;
             Capture.saveShot(file, null, {
-                "copy": false,
+                "copy": silent ? false : undefined,
                 "quiet": !!silent,
                 "noThumb": true
             }, r => {
@@ -260,19 +328,24 @@ Singleton {
             return;
         }
         saver.silent = !!silent;
-        saver.command = ["sh", "-c", 'cp -- "$1" "$2.part" && mv -f -- "$2.part" "$2"', "sh", file, path];
+        saver.path = path;
+        saver.command = ["sh", "-c", 'cp -- "$1" "$2.part" && mv -f -- "$2.part" "$2"', "sh", file, saver.path];
         saver.running = true;
     }
     Process {
         id: saver
         property bool silent: false
+        property string path: ""
         onExited: code => {
             if (code !== 0) {
                 root.error = I18n.t("Не сохранилось", "Not saved");
                 return;
             }
-            if (!saver.silent)
+            if (!saver.silent) {
+                if (Config.capture.shotCopy)
+                    root.copyFile(saver.path, true);
                 root.say(I18n.t("Снимок сохранён", "Screenshot saved"));
+            }
             root.loadRecent();
         }
     }

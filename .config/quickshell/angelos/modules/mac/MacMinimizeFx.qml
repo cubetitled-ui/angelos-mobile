@@ -14,15 +14,39 @@ import qs.widgets
 // up only while something flies (Minimize.flights). The Dock writes where its items are
 // (Minimize.dockSlots); the place is read each frame, so the item that appears in the Dock a
 // moment after the window has gone is where the snapshot lands.
-// The pixel skins use it too (Background.qml, Minimize.effect "pixel"): the same genie into the
-// taskbar's button (Tasks.qml writes dockSlots), on the art-pixel grid — nearest sampling, a
-// coarse mesh, vertices snapped to the art pixel — and upwards when the bar is at the top.
+// The pixel skins use it too (Background.qml, Minimize.effect "pixel"): Scale into the taskbar's
+// button (Tasks.qml writes dockSlots), on the art-pixel grid — the snapshot coarsens into a mosaic
+// of art pixels as it goes (averaged down, drawn nearest: no shimmer) and steps over the grid.
+// (The genie there shimmered — a whole window sampled nearest into a funnel; the owner, 28.10.)
 PanelWindow {
     id: win
 
     required property var modelData
     readonly property string screenName: modelData.name
     readonly property var mine: Minimize.flights.filter(f => f.output === screenName)
+
+    // a model that keeps its delegates: a JS array given to the Repeater makes all of them again
+    // whenever a flight starts or lands, and the ones still flying start over (#130)
+    onMineChanged: syncFlights()
+    Component.onCompleted: syncFlights()
+    function syncFlights() {
+        const wanted = mine.map(f => f.key);
+        for (let i = flightModel.count - 1; i >= 0; --i)
+            if (!wanted.includes(flightModel.get(i).flight.key))
+                flightModel.remove(i);
+        const have = [];
+        for (let i = 0; i < flightModel.count; ++i)
+            have.push(flightModel.get(i).flight.key);
+        for (const f of mine)
+            if (!have.includes(f.key))
+                flightModel.append({
+                    "flight": f
+                });
+    }
+    ListModel {
+        id: flightModel
+        dynamicRoles: true
+    }
 
     screen: modelData
     visible: mine.length > 0
@@ -40,17 +64,17 @@ PanelWindow {
     mask: Region {}
 
     Repeater {
-        model: win.mine
+        model: flightModel
 
         Item {
             id: fx
-            required property var modelData
+            required property var flight
             readonly property bool pixel: Minimize.effect === "pixel"
-            readonly property bool genie: Minimize.effect === "genie" || pixel
+            readonly property bool genie: Minimize.effect === "genie"
             width: win.width
             height: win.height
             // where the window is, in this screen's coordinates
-            readonly property var home: [modelData.rect[0] - win.modelData.x, modelData.rect[1] - win.modelData.y, modelData.rect[2], modelData.rect[3]]
+            readonly property var home: [flight.rect[0] - win.modelData.x, flight.rect[1] - win.modelData.y, flight.rect[2], flight.rect[3]]
             property real t: 0                 // 0 at the window .. 1 in the Dock
             property var dock: [win.width / 2, win.height - GoldenGate.px(40), GoldenGate.px(48)]
 
@@ -61,7 +85,7 @@ PanelWindow {
                 return [win.width / 2, win.height - GoldenGate.px(40), GoldenGate.px(48)];
             }
             function place() {
-                dock = Minimize.slotOf(win.screenName, modelData.id) || fallback();
+                dock = Minimize.slotOf(win.screenName, flight.id) || fallback();
                 if (genie)
                     return;
                 const h = home, d = dock;
@@ -69,25 +93,41 @@ PanelWindow {
                 const k = Math.min(d[2] * 0.82 / h[2], d[2] * 0.82 / h[3]);
                 const w1 = h[2] * k, h1 = h[3] * k;
                 const e = t;
-                scaled.width = h[2] + (w1 - h[2]) * e;
-                scaled.height = h[3] + (h1 - h[3]) * e;
-                scaled.x = h[0] + h[2] / 2 + (d[0] - h[0] - h[2] / 2) * e - scaled.width / 2;
+                let w = h[2] + (w1 - h[2]) * e;
+                let ht = h[3] + (h1 - h[3]) * e;
+                let x = h[0] + h[2] / 2 + (d[0] - h[0] - h[2] / 2) * e - w / 2;
                 // a curve on the way, like the Dock's: it sinks faster than it moves sideways
                 const ey = 1 - Math.pow(1 - e, 1.6);
-                scaled.y = h[1] + h[3] / 2 + (d[1] - h[1] - h[3] / 2) * ey - scaled.height / 2;
+                let y = h[1] + h[3] / 2 + (d[1] - h[1] - h[3] / 2) * ey - ht / 2;
+                if (pixel) {
+                    // on the art-pixel grid, at least a few of them in the end
+                    const g = Theme.u;
+                    const snap = v => Math.round(v / g) * g;
+                    w = Math.max(g * 4, snap(w));
+                    ht = Math.max(g * 3, snap(ht));
+                    x = snap(x);
+                    y = snap(y);
+                }
+                scaled.width = w;
+                scaled.height = ht;
+                scaled.x = x;
+                scaled.y = y;
             }
+            // the pixel skins: the mosaic's cell, from the screen's own pixel (where the window
+            // stands, so it doesn't jump) to two art pixels a third of the way
+            readonly property real cell: pixel ? 1 + (Theme.u * 2 - 1) * Math.min(1, t * 3) : 1
             onTChanged: place()
             Component.onCompleted: {
-                t = modelData.back ? 1 : 0;
+                t = flight.back ? 1 : 0;
                 place();
                 run.from = t;
-                run.to = modelData.back ? 0 : 1;
+                run.to = flight.back ? 0 : 1;
                 run.start();
             }
 
             Image {
                 id: shot
-                source: fx.modelData.shot || ""
+                source: fx.flight.shot || ""
                 visible: false
                 smooth: !fx.pixel
                 mipmap: !fx.pixel
@@ -100,13 +140,18 @@ PanelWindow {
                 visible: !fx.genie
                 Image {
                     anchors.fill: parent
-                    source: fx.genie ? "" : fx.modelData.shot || ""
+                    source: fx.genie ? "" : fx.flight.shot || ""
                     fillMode: Image.Stretch
                     smooth: true
                     mipmap: true
                     cache: false
                     // a touch of see-through near the Dock, as on a Mac
                     opacity: 1 - 0.15 * fx.t
+                    // the pixel skins: averaged down into a texture of one texel per cell, shown
+                    // nearest — the mosaic
+                    layer.enabled: fx.pixel
+                    layer.smooth: false
+                    layer.textureSize: Qt.size(Math.max(1, Math.round(width / fx.cell)), Math.max(1, Math.round(height / fx.cell)))
                 }
             }
 
@@ -138,8 +183,8 @@ PanelWindow {
                 duration: Minimize.flightMs
                 // Genie: even, as macOS pours it; Scale — away: slow start, fast into the Dock;
                 // back: fast out, settling at the window
-                easing.type: fx.genie ? Easing.InOutSine : fx.modelData.back ? Easing.OutCubic : Easing.InOutCubic
-                onFinished: Minimize.landed(fx.modelData.key)
+                easing.type: fx.genie ? Easing.InOutSine : fx.flight.back ? Easing.OutCubic : Easing.InOutCubic
+                onFinished: Minimize.landed(fx.flight.key)
             }
         }
     }

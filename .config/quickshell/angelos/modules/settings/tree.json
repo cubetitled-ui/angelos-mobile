@@ -96,7 +96,8 @@
             "sound/osd"
           ],
           "links": [
-            "sfx"
+            "sfx",
+            "rhythm"
           ]
         },
         {
@@ -116,7 +117,30 @@
             "sfx/your-own-sounds"
           ],
           "links": [
-            "sound"
+            "sound",
+            "rhythm"
+          ]
+        },
+        {
+          "id": "rhythm",
+          "ru": "Музыка и ритм",
+          "en": "Music and rhythm",
+          "icon": "music",
+          "hintRu": "обои, Нимб, окна, ангел и текст песни под музыку",
+          "hintEn": "the wallpaper, the Halo, the windows, the angel and the lyrics with the music",
+          "blocks": [
+            "wallpaper/scene-rhythm",
+            "halo/bass",
+            "windows/kick",
+            "y2k/nod",
+            "lyrics/beat"
+          ],
+          "more": [
+            "rhythm/hearing"
+          ],
+          "links": [
+            "sound",
+            "sfx"
           ]
         },
         {
@@ -363,17 +387,16 @@
         },
         {
           "id": "driver",
-          "ru": "Игровые мышь и клавиатура",
+          "ru": "Игровая мышь",
           "en": "Device driver",
           "icon": "chip",
-          "hintRu": "магнитные клавиатуры и мыши: ход клавиш вживую, Rapid Trigger",
-          "hintEn": "Hall-effect keyboards and mice: key travel live, Rapid Trigger",
+          "hintRu": "DPI, частота опроса и сенсор прямо в мыши",
+          "hintEn": "DPI, polling rate and the sensor, in the mouse itself",
           "blocks": [
             "driver/devices",
-            "driver/keyboard"
+            "driver/mouse"
           ],
           "more": [
-            "driver/mouse",
             "driver/mouseBackup",
             "driver/support"
           ],
@@ -447,6 +470,7 @@
           "hintEn": "pictures, release wallpapers, alive wallpaper, the transition",
           "blocks": [
             "wallpaper/@",
+            "wallpaper/editor",
             "wallpaper/images",
             "wallpaper/destination",
             "wallpaper/releases",
@@ -475,7 +499,9 @@
             "wallpaper/pixel",
             "wallpaper/variants",
             "wallpaper/scene-depth",
-            "wallpaper/scene-behind"
+            "wallpaper/scene-behind",
+            "wallpaper/scene-time",
+            "wallpaper/scene-sounds"
           ],
           "more": [
             "wallpaper/release-mark"
@@ -550,6 +576,8 @@
           "hintEn": "pixel themes and size",
           "blocks": [
             "cursor/pixel-themes",
+            "cursor/motion",
+            "cursor/camera",
             "cursor/size-compatibility"
           ],
           "links": [
@@ -1189,6 +1217,7 @@
           "blocks": [
             "system/this-computer",
             "system/angelos",
+            "system/memory",
             "system/report-problem"
           ],
           "more": [
@@ -1245,6 +1274,21 @@
       "hintEn": "publishing and editors (the author only)",
       "pages": [
         {
+          "id": "debug",
+          "ru": "Отладка",
+          "en": "Debug",
+          "icon": "chip",
+          "hintRu": "метеорит вручную, ночь, звуки обоев, проверки",
+          "hintEn": "the meteor by hand, the night, wallpaper sounds, checks",
+          "blocks": [
+            "debug/meteor",
+            "debug/night",
+            "debug/sound",
+            "debug/tools"
+          ],
+          "owner": true
+        },
+        {
           "id": "dotfiles",
           "ru": "Публикация",
           "en": "Publishing",
@@ -1293,7 +1337,6 @@
     "category": "apps",
     "after": {
       "nightlight": "display",
-      "screen-magnifier": "a11y",
       "speedtest": "network",
       "stream-stats": "stream-angel",
       "realm-toggle": "game",
@@ -1385,7 +1428,6 @@
       "category": "mac-general",
       "after": {
         "nightlight": "display",
-        "screen-magnifier": "lens",
         "speedtest": "network",
         "stream-stats": "stream-angel",
         "realm-toggle": "game",
@@ -1484,6 +1526,25 @@
               "mac/sounds",
               "sound/osd"
             ]
+          },
+          {
+            "id": "rhythm",
+            "ru": "Музыка и ритм",
+            "en": "Music and rhythm",
+            "icon": "music",
+            "hintRu": "Нимб, ангел и текст песни под музыку",
+            "hintEn": "the Halo, the angel and the lyrics with the music",
+            "blocks": [
+              "halo/bass",
+              "y2k/nod",
+              "lyrics/beat"
+            ],
+            "more": [
+              "rhythm/hearing"
+            ],
+            "links": [
+              "sound"
+            ]
           }
         ]
       },
@@ -1532,6 +1593,7 @@
             "blocks": [
               "system/this-computer",
               "system/angelos",
+              "system/memory",
               "system/report-problem"
             ],
             "more": [
@@ -1930,6 +1992,7 @@
             "hintEn": "Golden Gate's wallpaper or your pictures",
             "blocks": [
               "mac/wallpaper",
+              "wallpaper/editor",
               "wallpaper/@",
               "wallpaper/images"
             ],
@@ -2032,6 +2095,22 @@
             ]
           },
           {
+            "id": "mac-cursor",
+            "ru": "Курсор",
+            "en": "Pointer",
+            "icon": "cursor",
+            "hintRu": "живой курсор и камера за курсором",
+            "hintEn": "motion cursor and the camera that follows it",
+            "blocks": [
+              "cursor/motion",
+              "cursor/camera"
+            ],
+            "more": [
+              "cursor/size-compatibility",
+              "cursor/shake-find-pointer"
+            ]
+          },
+          {
             "id": "touchpad",
             "ru": "Тачпад",
             "en": "Touchpad",
@@ -2069,14 +2148,13 @@
           },
           {
             "id": "driver",
-            "ru": "Драйвер устройств",
+            "ru": "Игровая мышь",
             "en": "Device driver",
             "icon": "chip",
-            "hintRu": "магнитные клавиатуры и мыши: ход клавиш вживую, Rapid Trigger",
-            "hintEn": "Hall-effect keyboards and mice: key travel live, Rapid Trigger",
+            "hintRu": "DPI, частота опроса и сенсор прямо в мыши",
+            "hintEn": "DPI, polling rate and the sensor, in the mouse itself",
             "blocks": [
               "driver/devices",
-              "driver/keyboard",
               "driver/mouse"
             ],
             "more": [
@@ -2357,7 +2435,7 @@
         "page": "mac-mouse"
       },
       "cursor": {
-        "page": "mac-mouse"
+        "page": "mac-cursor"
       },
       "mac-input": {
         "page": "mac-keyboard"

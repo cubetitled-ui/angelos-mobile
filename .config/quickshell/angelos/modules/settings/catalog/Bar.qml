@@ -11,7 +11,7 @@ import qs.modules.settings.kit
 CatPage {
     id: page
     // the Start looks that fill the screen (no position, no size)
-    readonly property bool startFull: ["fullscreen", "xmb"].includes(Config.bar.startStyle)
+    readonly property bool startFull: ["fullscreen", "xmb"].includes(StartPrefs.current)
     heading: I18n.t("Панель и «Пуск»", "Bar and Start")
     subtitle: I18n.t("Таскбар как в Win98 — снизу, сверху или сбоку. Всё остальное — по ссылкам ниже.", "A Win98 taskbar — at the bottom, on top or on a side. Everything else is behind the links below.")
     CatGroup {
@@ -487,8 +487,14 @@ CatPage {
         name: "start-button"
         title: I18n.t("Вид меню", "Menu look")
         icon: "pill"
+        CatNote {
+            present: Theme.win10
+            dim: true
+            text: I18n.t("В скине Win10 «Пуск» — плитки (Оформление → Скин рабочего стола).", "In the Win10 skin Start is the tiles (Appearance → Desktop skin).")
+        }
         CatCustom {
             id: startStyleRow
+            present: !Theme.win10
             readonly property var styles: [
                 {
                     "label": I18n.t("Классика", "Classic"),
@@ -503,11 +509,13 @@ CatPage {
                 {
                     "label": I18n.t("Как iPhone", "iPhone-like"),
                     "value": "fullscreen",
+                    "rare": true,
                     "hint": I18n.t("на весь экран, как на iPhone: страницы иконок, док, колесо листает", "Full screen like an iPhone: pages of icons, a dock, the wheel flips pages")
                 },
                 {
                     "label": "PSP XMB",
                     "value": "xmb",
+                    "rare": true,
                     "hint": I18n.t("на весь экран, как PSP: разделы в строку, пункты столбиком, волна на фоне; ←→ ↑↓, печатай — поиск", "Full screen like a PSP: sections in a row, items in a column, the wave behind; ←→ ↑↓, type to search")
                 },
                 {
@@ -516,6 +524,9 @@ CatPage {
                     "hint": I18n.t("только строка поиска посередине: приложения, настройки, папки, действия, калькулятор", "Just a search pill in the middle: apps, settings, folders, actions, the calculator")
                 }
             ]
+            // the rare looks behind «More…» unless one of them is on
+            property bool showRare: false
+            readonly property var shown: styles.filter(s => !s.rare || showRare || s.value === Config.bar.startStyle)
             preview: "StartMenu"
             label: I18n.t("Вид меню", "Menu style")
             hint: (styles.find(s => s.value === (Config.bar.startStyle || "classic")) || styles[0]).hint
@@ -524,7 +535,7 @@ CatPage {
                     width: parent.width
                     spacing: Theme.u * 2
                     Repeater {
-                        model: startStyleRow.styles
+                        model: startStyleRow.shown
                         PxButton {
                             required property var modelData
                             text: modelData.label
@@ -535,13 +546,19 @@ CatPage {
                             }
                         }
                     }
+                    PxButton {
+                        visible: startStyleRow.shown.length < startStyleRow.styles.length
+                        flat: true
+                        text: I18n.t("Ещё…", "More…")
+                        onClicked: startStyleRow.showRare = true
+                    }
                 }
             }
         }
         CatChoice {
             id: startPosRow
             preview: "StartMenu"
-            present: !page.startFull && Config.bar.startStyle !== "spotlight"
+            present: !page.startFull && StartPrefs.current !== "spotlight"
             label: I18n.t("Где открывать", "Position")
             hint: I18n.t("«Авто»: классика — у кнопки, Windows 11 — посередине", "Auto: classic at the button, Windows 11 in the middle")
             model: [

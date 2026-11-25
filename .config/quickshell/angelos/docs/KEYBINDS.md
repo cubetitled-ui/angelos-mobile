@@ -13,7 +13,7 @@
 новые клавиши angelOS добавляются, если пользователь не занял эту клавишу и не удалял её, свои —
 остаются. Публикация владельца (`owner/dotfiles-publish.sh`) отправляет живые профили владельца в
 репозиторий и в `templates/keybinds`.
-Вне тем: `angelos-windows.kdl` (Alt+Tab, лупа Super+Alt+= / − / 0, выход из игры).
+Вне тем: `angelos-windows.kdl` (Alt+Tab, лупа Super+Alt+= / − / 0, выход из игры, мелок Super+Alt+ЛКМ — держать: мышь рисует, отпустил — тает; только angel-niri).
 
 ## Общие (обе темы)
 
@@ -22,7 +22,6 @@
 | `Mod+Shift+ESCAPE` | `show-hotkey-overlay` |  |
 | `Mod+Shift+Return` | `angelos settings wallpaper` | angelOS: обои |
 | `Mod+S` | `angelos settings appearance` | angelOS: настройки |
-| `Mod+Alt+S` | `angelos settings appearance` | angelOS: настройки |
 | `Mod+Shift+Q` | `angelos session` | angelOS: выключение |
 | `Mod+E` | `angelos files` | File Manager (the default one: Strata; Settings → Default apps) |
 | `XF86AudioRaiseVolume` | `angelos volumeUp` |  |
@@ -57,9 +56,9 @@
 | `Mod+V` | `angelos clipboard` | angelOS: буфер обмена |
 | `Mod+Shift+S` | `angelos capture` (нет оболочки → `niri-screenshot-region`) | Скриншот: экран замирает — окно/картинка/текст, сохранить, найти, перевести |
 | `Print` | `angelos capture` (как Mod+Shift+S) | Скриншот |
-| `Mod+Shift+V` | `~/.local/bin/voxtype record toggle` | Voice: toggle dictation |
-| `CTRL+Shift+2` | `screenshot-screen` |  |
-| `CTRL+Shift+3` | `screenshot-window` |  |
+| `Mod+Shift+V` | `angelos voice` (voxtype record toggle; без voxtype — подсказка) | Voice: toggle dictation |
+| `CTRL+Shift+2` | `angelos ipc shotScreen` | angelOS: скриншот экрана |
+| `CTRL+Shift+3` | `angelos ipc shotWindow` | angelOS: скриншот окна |
 | `Mod+ESCAPE` | `toggle-keyboard-shortcuts-inhibit` |  |
 | `CTRL+ALT+Delete` | `angelos session` | angelOS: выключение (как в Windows; раньше был `quit` niri) |
 | `ALT+F4` | `close-window` | Закрыть окно |
@@ -109,6 +108,7 @@
 | `Mod+Ctrl+R` | `reset-window-height` |  |
 | `Mod+WheelScrollDown` | `angelos ws down` |  |
 | `Mod+WheelScrollUp` | `angelos ws up` |  |
+| `Mod+0` | `angelos ws 0` | Чистый стол сверху |
 | `Mod+1` | `angelos ws 1` |  |
 | `Mod+2` | `angelos ws 2` |  |
 | `Mod+3` | `angelos ws 3` |  |
@@ -118,6 +118,7 @@
 | `Mod+7` | `angelos ws 7` |  |
 | `Mod+8` | `angelos ws 8` |  |
 | `Mod+9` | `angelos ws 9` |  |
+| `Mod+CTRL+0` | `move-column-to-workspace 0` | Колонку на чистый стол сверху |
 | `Mod+CTRL+1` | `move-column-to-workspace 1` |  |
 | `Mod+CTRL+2` | `move-column-to-workspace 2` |  |
 | `Mod+CTRL+3` | `move-column-to-workspace 3` |  |
@@ -138,7 +139,8 @@
 | `Mod+Shift+Space` | `toggle-window-floating` | Toggle floating |
 | `Mod+F` | `fullscreen-window` |  |
 | `Mod+Shift+F` | `maximize-column` |  |
-| `Mod+W` | `toggle-column-tabbed-display` |  |
+| `Mod+W` | `angelos open mission` | Mission Control |
+| `Mod+Shift+W` | `toggle-column-tabbed-display` | Колонка вкладками |
 | `Mod+M` | `maximize-window-to-edges` |  |
 | `Mod+O` | `angelos ws prev` | Previous workspace |
 
@@ -188,6 +190,7 @@
 | `Mod+Alt+7` | `angelos ws 7` | Стол 7 |
 | `Mod+Alt+8` | `angelos ws 8` | Стол 8 |
 | `Mod+Alt+9` | `angelos ws 9` | Стол 9 |
+| `Mod+Alt+Ctrl+0` | `move-column-to-workspace 0` | Колонку на чистый стол сверху |
 | `Mod+Alt+Ctrl+1` | `move-column-to-workspace 1` | Колонку на стол 1 |
 | `Mod+Alt+Ctrl+2` | `move-column-to-workspace 2` | Колонку на стол 2 |
 | `Mod+Alt+Ctrl+3` | `move-column-to-workspace 3` | Колонку на стол 3 |
@@ -228,8 +231,8 @@
 | `Mod+Shift+5` | `angelos macShotMenu` | Mac: меню снимков экрана |
 | `Ctrl+Left` | `angelos ws up` | Mac: рабочий стол слева |
 | `Ctrl+Right` | `angelos ws down` | Mac: рабочий стол справа |
-| `Ctrl+Up` | `toggle-overview` | Mac: Mission Control |
-| `F3` | `toggle-overview` | Mac: Mission Control |
+| `Ctrl+Up` | `angelos open mission` | Mac: Mission Control |
+| `F3` | `angelos open mission` | Mac: Mission Control |
 | `Mod+Ctrl+Q` | `angelos lock` | Mac: заблокировать экран |
 | `Mod+Alt+Escape` | `angelos macMenu 0` | Mac: завершить принудительно |
 | `Ctrl+F2` | `angelos macMenu -1` | Mac: строка меню с клавиатуры |

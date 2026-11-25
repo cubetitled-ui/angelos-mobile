@@ -9,6 +9,7 @@ import qs.services
 import qs.widgets
 import qs.modules.bar.parts
 import qs.modules.desktop
+import qs.modules.serp  // serp-skin
 import "HaloCat.js" as Kitty
 
 // The Halo (Нимб) on one screen: the pixel Dynamic Island at the top centre (services/Halo).
@@ -23,8 +24,9 @@ import "HaloCat.js" as Kitty
 // round the card still counts), it waits 0.6 s with a strip running out, then shrinks. Closed: the wheel is the
 // player's volume (the pill shows it a moment), a middle click pauses, a right click opens its
 // menu in place.
-// It keeps a strip of its own at the top (Settings → Halo); the open card lies over the
-// windows. A full-screen game or film hides it, but for a timer's end.
+// It keeps a strip of its own at the top (Settings → Halo), but in Golden Gate's menu bar
+// (GoldenGate.haloInBar) it has none: it lies over the bar's middle and never hides. The open
+// card lies over the windows. A full-screen game or film hides it, but for a timer's end.
 // The surface keeps the screen's width and a fixed height, the pill grows inside it: resizing
 // the layer surface itself went in jerks (issue #14). Input only on the pill and the bubbles.
 PanelWindow {
@@ -43,7 +45,8 @@ PanelWindow {
     // (the game's cards go to one screen only: Halo.gameScreen)
     // over a full-screen game or film: nothing (Settings → Halo), or only a timer's end
     // (the stream's chat goes over it too while on air: that is what the viewers watch)
-    readonly property var baseItems: (full ? Halo.items.filter(i => Config.halo.overFullscreen === "timer" && i.kind === "ring" || i.kind === "chat" && StreamMode.onAir) : Halo.items).filter(i => !i.only || i.only === modelData.name)
+    // over a full screen: "timer" = a timer's end, "notify" = that and notifications, the stream's chat on air
+    readonly property var baseItems: (full ? Halo.items.filter(i => ["timer", "notify"].includes(Config.halo.overFullscreen) && i.kind === "ring" || Config.halo.overFullscreen === "notify" && i.kind === "notif" || i.kind === "chat" && StreamMode.onAir) : Halo.items).filter(i => !i.only || i.only === modelData.name)
     // music without synced lyrics here (a browser video, a song with none) doesn't take the pill
     // (Settings → Halo → «Music without synced lyrics»): its title peeks 5 s on a new track or
     // a pause, then its cover and bars take the resting pill's right side (`musicEar`); beside
@@ -53,29 +56,59 @@ PanelWindow {
     readonly property bool musicCapsule: Config.halo.musicSmart === false || Halo.peek || Halo.pauseFresh || ((Halo.synced || Lyrics.status === "loading") && lyricsHere)
     readonly property var items: baseItems.filter(i => i.kind !== "music" || musicCapsule || baseItems.some(o => !["music", "paused", "shelf"].includes(o.kind)))
     readonly property bool musicEar: Config.halo.showMusic !== false && Halo.music && Lyrics.playing && !items.some(i => i.kind === "music")
-    readonly property bool shown: (!full || items.length > 0) && (!Halo.hidden || items.some(i => i.kind === "ring")) && !(dodging && !peeking) && !mission
+    readonly property bool shown: (!full || items.length > 0) && (inBar || !Halo.hidden || items.some(i => i.kind === "ring")) && !(dodging && !peeking) && !mission
     // Mission Control on this screen: its desks are where the Halo sits, the Halo stepped aside
     // (it took their clicks)
     readonly property bool mission: Mission.shown && Mission.screenName === modelData.name
     // Settings → Halo → «Windows and the Halo» → hide: while a window on this screen's desk
     // touches the top, the Halo slides away; the pointer at the top edge brings it back
-    readonly property bool dodging: Config.halo.windows === "hide" && !expanded && !Shell.dev && windowAtTop
+    readonly property bool dodging: Config.halo.windows === "hide" && !inBar && !expanded && !Shell.dev && windowAtTop
+    // slid away, its lyrics go to the bar and the pill narrows: the band it dodges keeps the width
+    // it had, else the narrower pill came back, took the lyrics, widened and slid away again
+    property real dodgeW: 0
+    // a tick later: set inside windowAtTop's own evaluation it was a binding loop
+    onDodgingChanged: Qt.callLater(syncDodge)
+    function syncDodge() {
+        dodgeW = dodging ? pill.width : 0;
+        Halo.dodge(modelData.name, dodging);
+    }
     readonly property bool windowAtTop: {
         const ws = Niri.activeWorkspace(modelData.name);
         if (!ws)
             return false;
-        const half = pill.width / 2 + slack;
+        const half = Math.max(pill.width, dodgeW) / 2 + slack;
         return Niri.windows.some(w => {
             if (w.workspace_id !== ws.id || Minimize.isAppHidden(w))
                 return false;
             const l = w.layout;
-            const pos = l && l.tile_pos_in_workspace_view;
-            // a tiled window starts at the very top (no strip in this mode)
+            // a window dragged with the mouse comes without a position (niri fills none for an
+            // interactive move) while it still counts on its desk here: where it was last seen,
+            // not "at the top": the Halo used to hide at a drag anywhere on the screen
+            const pos = l && l.tile_pos_in_workspace_view || lastPos[w.id];
+            // a tiled window starts at the very top (no strip in this mode; stock niri gives tiles
+            // no position)
             if (!pos)
                 return true;
             const mid = width / 2;
-            return pos[1] < strip && pos[0] < mid + half && pos[0] + l.tile_size[0] > mid - half;
+            return pos[1] < strip && pos[0] < mid + half && pos[0] + (l ? l.tile_size[0] : 0) > mid - half;
         });
+    }
+    // the windows' last known positions (window id -> [x, y]), for the drag above
+    property var lastPos: ({})
+    Connections {
+        target: Niri
+        enabled: Config.halo.windows === "hide"
+        function onWindowsChanged() {
+            const seen = {};
+            for (const w of Niri.windows) {
+                const p = w.layout && w.layout.tile_pos_in_workspace_view;
+                if (p)
+                    seen[w.id] = p;
+                else if (win.lastPos[w.id])
+                    seen[w.id] = win.lastPos[w.id];
+            }
+            win.lastPos = seen;
+        }
     }
     property bool peeking: false
     Timer {
@@ -125,7 +158,8 @@ PanelWindow {
     }
     readonly property string restRight: musicEar ? "music" : restRights.length ? restRights[restTurn % restRights.length] : "none"
     readonly property bool restCat: Config.halo.idleMiddle === "cat" || Config.halo.idleMiddle === "angel"
-    readonly property bool rest: !main && !vol && !seeking && (restLeft !== "none" || restRight !== "none" || restCat)
+    // (in the menu bar it rests as a pill even with nothing at rest: an island doesn't shrink to the ring)
+    readonly property bool rest: !main && !vol && !seeking && (inBar || restLeft !== "none" || restRight !== "none" || restCat)
     Timer {
         interval: Math.max(3, Config.halo.idleRotate) * 1000
         repeat: true
@@ -314,7 +348,8 @@ PanelWindow {
     // must not stand in front of the track)
     readonly property var events: items.filter(i => mainable(i) && i.kind !== "music")
     readonly property var nowMusic: items.find(i => i.kind === "music") || null
-    readonly property var pages: events.length ? ["now", "events", "shelf", "buttons"] : ["now", "shelf", "buttons"]
+    readonly property bool shelfEnabled: Config.halo.shelf
+    readonly property var pages: ["now"].concat(events.length ? ["events"] : [], shelfEnabled ? ["shelf"] : [], ["buttons"])
     // the page is kept by its name when the events' page comes or goes (no jump, no slide)
     property string pageKey: "now"
     property bool noSlide: false
@@ -530,20 +565,62 @@ PanelWindow {
     readonly property int strip: glued ? px(16) : px(18) + topGap + (skin === "float" ? u * 3 : 0)
     // Normal said outright: a 0 at start (the strip off) doesn't change the zone, so Quickshell
     // never left Auto and the strip came back after every restart (#89)
-    exclusionMode: ExclusionMode.Normal
-    exclusiveZone: Config.halo.reserve && (Config.halo.windows || "bar") === "bar" && !Shell.dev ? strip : 0
+    // a part of Golden Gate's menu bar (GoldenGate.haloInBar): no strip, the Halo lies over the
+    // bar's middle (the islands' middle one), centred in it, in the skin's glass, and never hides by
+    // itself, as the bar doesn't. Ignore, and -1 with it: a zone of its own, even 0, puts a layer
+    // below the menu bar's
+    readonly property bool inBar: GoldenGate.haloInBar
+    exclusionMode: inBar ? ExclusionMode.Ignore : ExclusionMode.Normal
+    // «Around it» is niri's title bars stepping round it, Desktop's only: in the Strip it keeps the
+    // strip (the browser's tabs were under it, 26.10)
+    readonly property string zoneMode: Config.halo.windows === "maximized" && !WindowConfig.floatAll ? "bar" : Config.halo.windows || "bar"
+    exclusiveZone: inBar ? -1 : Config.halo.reserve && zoneMode === "bar" && !Shell.dev ? strip : 0
     onStripChanged: Halo.strip = strip
-    Component.onCompleted: Halo.strip = strip
+    readonly property int notch: Math.ceil(closedW + u * 8)
+    onNotchChanged: Halo.notch = notch
+    // the closed pill's height, the one wantH draws (the menu bar is as tall: Halo.pillHeight)
+    readonly property int closedH: px(skin === "tamagotchi" ? 20 : 16)
+    onClosedHChanged: Halo.pillHeight = closedH
+    Component.onCompleted: {
+        Halo.strip = strip;
+        Halo.notch = notch;
+        Halo.pillHeight = closedH;
+        Halo.dodge(modelData.name, dodging);
+        Tour.register("halo", hit, win);
+    }
+    Component.onDestruction: {
+        Halo.dodge(modelData.name, false);
+        Tour.unregister("halo", hit);
+    }
     color: "transparent"
     WlrLayershell.namespace: "angelos-halo"
+    // over a full-screen game or film with nothing to show, no window at all (it redrew every
+    // frame for nobody, an overlay niri mixed into each game frame); a timer's end brings it back
+    visible: !(full && !shown)
+    // the bar's glass is blurred under it, so is the closed pill there
+    BackgroundEffect.blurRegion: inBar && GoldenGate.blurOn && open && !expanded ? pillBlur : null
+    Region {
+        id: pillBlur
+        item: pill
+        radius: pill.radius
+    }
     // the keyboard only for the quick buttons' fields
-    WlrLayershell.keyboardFocus: expanded && (pages[page] === "buttons" || pages[page] === "shelf") && !menu && !dropping ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
+    // a reply typed into the notification's card (Notifs.replyTo): the keys go to its field
+    readonly property bool replying: !!Halo.flashNote && Notifs.same(Notifs.replyTo, Halo.flashNote)
+    function sendReply(text) {
+        if (String(text || "").trim() === "")
+            return;
+        Notifs.reply(Halo.flashNote, text);
+        Halo.flashDone();
+    }
+    WlrLayershell.keyboardFocus: replying ? WlrKeyboardFocus.Exclusive : expanded && (pages[page] === "buttons" || pages[page] === "shelf") && !menu && !dropping ? WlrKeyboardFocus.OnDemand : WlrKeyboardFocus.None
     // a full-screen window covers the Top layer: its timer's end comes over it
     // under Mission Control while it is open here: hidden, its input region still took the
     // clicks on the desks under it
     WlrLayershell.layer: Shell.bootOpen || Shell.bootCover || mission ? WlrLayer.Top : WlrLayer.Overlay
     mask: Region {
-        item: win.shown ? hit : win.dodging ? peekZone : null
+        // over a full screen a notification takes no pointer (the game keeps it, nothing holds the pill)
+        item: win.shown && !(win.full && !win.items.some(i => i.kind === "ring" || i.kind === "chat")) ? hit : win.dodging ? peekZone : null
         Region {
             item: win.shown && !win.expanded && win.others.length ? bubbleRow : null
         }
@@ -554,7 +631,8 @@ PanelWindow {
 
     // the pill's size and corners, sprung on the render clock; the pill snaps to whole pixels
     // the pointer on it: the pill swells a little and its outline lights up — it is about to open
-    readonly property bool lifted: hover.hovered && !expanded
+    // (not in the menu bar: it would grow off the bar's middle, and the bar's items don't lift)
+    readonly property bool lifted: hover.hovered && !expanded && skin !== "bar"
     readonly property bool open: expanded || !!main || vol || seeking || rest
     // closed: the content between the round ends (a radius of room each side); open: a card at
     // least as wide as the closed pill was, so opening never makes it narrower
@@ -562,18 +640,18 @@ PanelWindow {
     readonly property bool fixedWidth: Config.halo.fixedWidth !== false
     // the bass's «halo» style draws an arc over the pill: the pill comes down a few pixels for it
     readonly property bool bassHalo: Config.halo.bassGlow !== false && Config.halo.bassStyle === "halo" && !glued
-    readonly property int topGap: bassHalo ? px(4) : 0
+    readonly property int topGap: bassHalo && !inBar ? px(4) : 0
     readonly property real fixedW: px(176)
     // what the closed pill's content may take at most (its round ends aside)
     readonly property real innerW: fixedW - px(16)
     // open: wide and low, as the MacBook notch's apps (the owner's 16.10 answers)
     readonly property real cardW: Math.min(width - u * 8, Math.max(px(300), closedW))
     readonly property real wantW: expanded ? cardW : main || vol || seeking || rest ? Math.min(width - u * 40, closedW) + (lifted ? u * 4 : 0) : ring.width
-    readonly property real wantH: expanded ? cardTop + cardBoxH + frame.chrome + u * 4 : main || vol || seeking || rest ? px(skin === "tamagotchi" ? 20 : 16) + (lifted ? u * 2 : 0) : ring.height
+    readonly property real wantH: expanded ? cardTop + cardBoxH + frame.chrome + u * 4 : main || vol || seeking || rest ? closedH + (lifted ? u * 2 : 0) : ring.height
     // open it is a desktop widget's window (square, PxWindow); closed the look's pill
-    readonly property real wantR: expanded ? 0 : px(8)
+    readonly property real wantR: expanded ? 0 : Serp.on ? Serp.radius : px(8)  // serp-skin
     // the open card's content starts under the window's title bar
-    readonly property real cardTop: frame.chrome + frame.titleHeight + u * 4
+    readonly property real cardTop: Serp.on ? Serp.px(38) : frame.chrome + frame.titleHeight + u * 4  // serp-skin: the slim header
     property real w: wantW
     // snug at rest the sides differ: the pill moves by half the difference, the middle stays put
     property real restShift: rest && !expanded && !(main || vol || seeking) && restRow.inRow ? (restRow.rightW - restRow.leftW) / 2 : 0
@@ -634,7 +712,7 @@ PanelWindow {
     // colour»); pushed lighter / darker until it reads on the face (3:1). The signals keep their
     // own colours: the recording's red, the privacy dots, the rest's green, the errors
     readonly property bool songShown: !!main && main.kind === "music" && !!Halo.coverTint
-    readonly property color accent: songShown ? readable(Theme.mix(Theme.accent, Halo.coverTint, 0.5)) : Theme.accent
+    readonly property color accent: songShown ? readable(Theme.mix(Serp.on ? Serp.accent : Theme.accent, Halo.coverTint, 0.5)) : Serp.on ? Serp.accent : Theme.accent  // serp-skin
     function lum(c) {
         const f = x => x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
         return 0.2126 * f(c.r) + 0.7152 * f(c.g) + 0.0722 * f(c.b);
@@ -655,20 +733,27 @@ PanelWindow {
     // black, glued to the screen's top edge like a MacBook's (square top, round bottom); float —
     // lower; tamagotchi — taller, the cat on a strip of grass. Open, every look is the widgets'
     // pixel window (PxWindow: its title bar, bevels and hard shadow) ----
-    readonly property string skin: Halo.skin
+    // "bar" in Golden Gate's menu bar (inBar): the bar's look, the Halo's own set aside meanwhile
+    readonly property string skin: inBar ? "bar" : Halo.skin
     readonly property bool glued: skin === "notch"
     readonly property bool earsRest: skin === "ears" && rest && !expanded && !card.visible
-    readonly property int pillY: glued ? 0 : skin === "float" ? u * 4 + topGap : u + topGap
+    readonly property int pillY: skin === "bar" ? Math.round((GoldenGate.barHeight - closedH) / 2) : glued ? 0 : skin === "float" ? (Serp.on ? u * 4 : u * 4 + topGap) : u + topGap  // serp-skin: on the islands' line
     readonly property bool hell: Theme.hell
     // the widgets' see-through plate, a little denser: it lies over windows
     readonly property color baseFace: hell ? Theme.hellPanel : Qt.alpha(Theme.face, Math.max(0.9, Theme.panelAlpha))
     // (the notch is black on a dark theme; by day the text is dark, so the day's plate)
-    readonly property color face: skin === "notch" && (Theme.dark || hell) ? "#000000" : skin === "tamagotchi" ? Qt.tint(baseFace, "#402f6f9f") : baseFace
-    readonly property color line: skin === "notch" ? "transparent" : hell ? Theme.hellEdge : Theme.edge
-    readonly property color inkColor: hell ? "#ff4d4d" : Theme.text
-    readonly property color textInk: Theme.text
-    readonly property color textInkDim: Theme.textDim
+    readonly property color face: skin === "bar" ? GoldenGate.barGlass : skin === "notch" && (Theme.dark || hell) ? "#000000" : skin === "tamagotchi" ? Qt.tint(baseFace, "#402f6f9f") : baseFace
+    readonly property color line: skin === "bar" ? GoldenGate.glassEdge : skin === "notch" ? "transparent" : hell ? Theme.hellEdge : Theme.edge
+    readonly property color inkColor: hell ? "#ff4d4d" : Serp.on ? Serp.text : Theme.text  // serp-skin
+    readonly property color textInk: Serp.on ? Serp.text : Theme.text  // serp-skin
+    readonly property color textInkDim: Serp.on ? Serp.subtext1 : Theme.textDim  // serp-skin
 
+    // serp-skin: the wallpaper in screen space for the Halo's liquid glass
+    SerpBackdrop {
+        id: serpHaloBack
+        screenName: win.modelData ? win.modelData.name : ""
+        origin: Qt.point(0, 0)
+    }
     // the top edge over the hidden pill (dodging): the pointer there brings the Halo back
     Item {
         id: peekZone
@@ -760,7 +845,7 @@ PanelWindow {
                 haloMenu.popup(win.menuItems(), "", at.x, at.y);
             }
         }
-        // something dragged over it: open it on the drop targets; dropped beside them: the shelf
+        // something dragged over it: open the drop targets
         DropArea {
             anchors.fill: parent
             onEntered: drag => {
@@ -772,7 +857,10 @@ PanelWindow {
             // moving onto a target is an exit from here too: wait to see if it went elsewhere
             onExited: dropLeave.restart()
             onDropped: drop => {
-                win.drop("shelf", drop, "");
+                if (win.shelfEnabled)
+                    win.drop("shelf", drop, "");
+                else
+                    dropLeave.restart();
             }
         }
         Timer {
@@ -785,11 +873,13 @@ PanelWindow {
         }
         // the wheel: closed, the player's volume; open, the pages
         WheelHandler {
-            acceptedDevices: PointerDevice.Mouse | PointerDevice.TouchPad
+            acceptedDevices: PointerDevice.AllDevices
             onWheel: e => {
-                const d = e.angleDelta.y || e.angleDelta.x;
+                e.accepted = true;
+                const d = e.angleDelta.y || e.angleDelta.x || e.pixelDelta.y || e.pixelDelta.x;
                 if (!d)
                     return;
+                const isNotch = Math.abs(e.angleDelta.y) >= 120 || Math.abs(e.angleDelta.x) >= 120;
                 // Shift: the song ±5 s a notch (a touchpad: a notch's worth), up = ahead
                 if (e.modifiers & Qt.ShiftModifier) {
                     const sp = Lyrics.player;
@@ -812,24 +902,33 @@ PanelWindow {
                         return;
                     // a page taller than the card scrolls first; at its end the spin stops
                     // there, the next page wants a new one (a pause)
-                    if (!win.wheelHeld && win.scrollPage(d)) {
+                    if ((!win.wheelHeld || isNotch) && win.scrollPage(d)) {
                         win.wheelSum = 0;
                         if (win.pageScroll <= 0 || win.pageScroll >= win.pageMax) {
-                            win.wheelHeld = true;
-                            wheelQuiet.restart();
+                            win.wheelHeld = !isNotch;
+                            if (win.wheelHeld)
+                                wheelQuiet.restart();
                         }
                         return;
                     }
                     // one page a notch (120) or a gesture's worth, then quiet until the
                     // gesture (and a touchpad's glide) is over
-                    wheelQuiet.restart();
-                    if (win.wheelHeld || win.pages.length < 2)
+                    if (isNotch) {
+                        win.wheelHeld = false;
+                        wheelQuiet.stop();
+                    } else {
+                        wheelQuiet.restart();
+                        if (win.wheelHeld)
+                            return;
+                    }
+                    if (win.pages.length < 2)
                         return;
                     win.wheelSum += d;
                     if (Math.abs(win.wheelSum) >= 120) {
                         win.turn(win.wheelSum < 0 ? 1 : -1);
                         win.wheelSum = 0;
-                        win.wheelHeld = true;
+                        if (!isNotch)
+                            win.wheelHeld = true;
                     }
                 } else {
                     const p = Lyrics.player;
@@ -859,7 +958,7 @@ PanelWindow {
         // closed: the widgets' hard pixel shadow down-right (the notch hangs from the edge: none);
         // open, the window has its own
         PxPill {
-            visible: win.open && !win.glued && !win.earsRest && !win.expanded && Config.appearance.shadows
+            visible: win.open && !win.glued && !win.earsRest && !win.expanded && !win.inBar && Config.appearance.shadows
             width: pill.width
             height: pill.height
             radius: pill.radius
@@ -870,21 +969,119 @@ PanelWindow {
         PxPill {
             id: pill
             visible: win.open
-            width: win.steps ? win.stepped(win.w, win.wantW, win.px(8)) : Math.round(win.w)
-            height: win.steps ? win.stepped(win.h, win.wantH, win.px(4)) : Math.round(win.h)
+            // the spring in whole art pixels: the window draws when the edge moves a pixel, not each
+            // frame of a 200 Hz screen (03.11)
+            width: win.stepped(win.w, win.wantW, win.steps ? win.px(8) : win.u)
+            height: win.stepped(win.h, win.wantH, win.steps ? win.px(4) : win.u)
             radius: win.r
             x: win.slack
             y: win.pillY
             flatTop: win.glued
             // ears at rest: the pill itself is see-through, its three pieces have their own; open:
             // the window draws it
-            color: win.earsRest || win.expanded ? "transparent" : win.face
-            edge: win.earsRest || win.expanded ? "transparent" : win.edgeColor
+            color: win.earsRest || win.expanded || Serp.on ? "transparent" : win.face  // serp-skin
+            edge: win.earsRest || win.expanded || Serp.on ? "transparent" : win.edgeColor  // serp-skin
+            // serp-skin: the skin island under the pill (flat or liquid glass)
+            SGlass {
+                visible: Serp.on && !win.earsRest && !win.expanded
+                anchors.fill: parent
+                backdrop: serpHaloBack
+                radius: Math.min(parent.radius, height / 2)
+            }
 
+            // serp-skin: open, the skin's island instead of the pixel window — a slim header (the
+            // page's name; the pages' dots, the menu and close on the right), the pages under it
+            SGlass {
+                id: serpFrame
+                visible: Serp.on && win.expanded
+                anchors.fill: parent
+                backdrop: serpHaloBack
+                radius: Math.min(Serp.radius * 1.4, Serp.px(24))
+                Item {
+                    x: Serp.px(14)
+                    y: Serp.px(4)
+                    width: parent.width - Serp.px(22)
+                    height: win.cardTop - Serp.px(8)
+                    SText {
+                        anchors.left: parent.left
+                        anchors.right: serpTools.left
+                        anchors.rightMargin: Serp.px(8)
+                        anchors.verticalCenter: parent.verticalCenter
+                        text: win.headName
+                        bold: true
+                    }
+                    Row {
+                        id: serpTools
+                        anchors.right: parent.right
+                        anchors.verticalCenter: parent.verticalCenter
+                        spacing: Serp.px(2)
+                        Row {
+                            visible: !win.menu && !win.dropping && win.pages.length > 1
+                            anchors.verticalCenter: parent.verticalCenter
+                            rightPadding: Serp.px(6)
+                            Repeater {
+                                model: win.pages.length
+                                Item {
+                                    id: serpDot
+                                    required property int index
+                                    width: Serp.px(14)
+                                    height: Serp.px(22)
+                                    Rectangle {
+                                        anchors.centerIn: parent
+                                        width: serpDot.index === win.page ? Serp.px(14) : Serp.px(6)
+                                        height: Serp.px(6)
+                                        radius: height / 2
+                                        color: serpDot.index === win.page || (win.pages[serpDot.index] === "events" && win.eventsNew) || serpDotHover.hovered ? Serp.accent : Serp.overlay
+                                        Behavior on width {
+                                            NumberAnimation {
+                                                duration: Serp.quick
+                                                easing.type: Easing.OutCubic
+                                            }
+                                        }
+                                    }
+                                    HoverHandler {
+                                        id: serpDotHover
+                                        cursorShape: Qt.PointingHandCursor
+                                    }
+                                    TapHandler {
+                                        onTapped: win.page = serpDot.index
+                                    }
+                                }
+                            }
+                        }
+                        SButton {
+                            id: serpMenuBtn
+                            active: win.menu
+                            onClicked: {
+                                if (haloMenu.visible) {
+                                    haloMenu.close();
+                                    return;
+                                }
+                                const at = serpMenuBtn.mapToItem(null, 0, serpMenuBtn.height);
+                                win.expanded = false;
+                                haloMenu.popup(win.menuItems(), "", at.x, at.y);
+                            }
+                            SIcon {
+                                name: "chevron-down"
+                                size: Serp.px(15)
+                                color: Serp.subtext1
+                            }
+                        }
+                        SButton {
+                            onClicked: win.expanded = false
+                            SIcon {
+                                name: "x"
+                                size: Serp.px(15)
+                                color: Serp.subtext1
+                            }
+                        }
+                    }
+                }
+            }
             // open: a desktop widget's pixel window (as clock.sh, music.sh), the title bar ours
             PxWindow {
                 id: frame
-                visible: win.expanded
+                visible: win.expanded && !Serp.on  // serp-skin: the island above instead
                 anchors.fill: parent
                 hell: win.hell
                 compact: true
@@ -958,13 +1155,14 @@ PanelWindow {
                 id: beat
                 // the song plays in any capsule (a recording takes the pill first) or beside the rest
                 // (a song without synced lyrics: its cover at the side): the bass stays
-                readonly property bool here: (win.items.some(i => i.kind === "music") || win.musicEar) && !win.vol && !win.seeking && Halo.music && Lyrics.playing
+                // (the angel may keep the bass running with the glow off: Bass.angelListens)
+                readonly property bool here: Config.halo.bassGlow !== false && (win.items.some(i => i.kind === "music") || win.musicEar) && !win.vol && !win.seeking && Halo.music && Lyrics.playing
                 readonly property real m: win.bassHalo ? 8 : 0
                 x: -m * win.u
                 y: -m * win.u
                 width: pill.width + 2 * m * win.u
                 height: pill.height + 2 * m * win.u
-                visible: here && (level > 0 || flash > 0 || wave > 0)
+                visible: here && (level > 0 || flash > 0 || wave > 0 || wave2 > 0)
                 readonly property real dpr: Window.window && Window.window.devicePixelRatio > 0 ? Window.window.devicePixelRatio : 1
                 readonly property real artPx: Math.max(1, Math.round(win.u * dpr))
                 property size cells: Qt.size(Math.max(1, Math.round(width * dpr / artPx)), Math.max(1, Math.round(height * dpr / artPx)))
@@ -973,27 +1171,45 @@ PanelWindow {
                 property real style: win.bassHalo ? 1 : 0
                 property real level: here ? Bass.level : 0
                 property real flash: here ? Bass.flash : 0
-                property real wave: 0
+                // the rings in whole steps out (an int animated: the window draws when the step
+                // changes, not each frame of the monitor — 03.11); -1 = none
+                readonly property int steps: Math.max(1, margin - 1)
+                property int waveStep: -1
+                property int waveStep2: -1
+                readonly property real wave: waveStep < 0 ? 0 : (waveStep + 0.5) / steps
+                readonly property real wave2: waveStep2 < 0 ? 0 : (waveStep2 + 0.5) / steps
                 readonly property color tint: win.accent
                 property color cBright: tint
                 property color cMid: Qt.tint(win.face, Qt.alpha(tint, 0.55))
                 property color cDim: Qt.tint(win.face, Qt.alpha(tint, 0.3))
                 fragmentShader: Qt.resolvedUrl("../../shaders/halo_bass.frag.qsb")
-                // the kick's ring, in four steps out (whole frames, not a smooth slide)
-                NumberAnimation on wave {
+                // the kick's ring, in four steps out (whole frames, not a smooth slide); two of them
+                // in turn, so a kick sooner than 360 ms after the last doesn't cut its ring short
+                NumberAnimation on waveStep {
                     id: waveRun
                     running: false
-                    from: 0.01
-                    to: 1
+                    from: 0
+                    to: beat.steps - 1
                     duration: Motion.ms(360)
                     easing.type: Easing.Linear
-                    onFinished: beat.wave = 0
+                    onFinished: beat.waveStep = -1
                 }
+                NumberAnimation on waveStep2 {
+                    id: waveRun2
+                    running: false
+                    from: 0
+                    to: beat.steps - 1
+                    duration: Motion.ms(360)
+                    easing.type: Easing.Linear
+                    onFinished: beat.waveStep2 = -1
+                }
+                property bool second: false
                 Connections {
                     target: Bass
                     enabled: beat.here && win.bassHalo
                     function onKicked() {
-                        waveRun.restart();
+                        (beat.second ? waveRun2 : waveRun).restart();
+                        beat.second = !beat.second;
                     }
                 }
             }
@@ -1164,6 +1380,9 @@ PanelWindow {
                 }
                 Item {
                     id: card
+                    // serp-skin: the controls inside draw the modern look under the skin ("classic":
+                    // what Theme.settingsSkinFor found here without it)
+                    readonly property string settingsSkin: Serp.on ? "goldengate" : "classic"
                     // the window's body: under its title bar, inside its bevels and padding
                     width: win.cardW - win.u * 14
                     x: Math.round((parent.width - width) / 2 / win.u) * win.u
@@ -1236,7 +1455,7 @@ PanelWindow {
                                             visible: ev.index > 0
                                             width: parent.width
                                             height: win.u
-                                            color: win.hell ? Theme.hellEdge : Theme.edge
+                                            color: Serp.on ? Serp.line : win.hell ? Theme.hellEdge : Theme.edge  // serp-skin
                                         }
                                         Card {
                                             width: parent.width
@@ -1251,7 +1470,7 @@ PanelWindow {
                                 width: parent.width
                                 height: Math.max(implicitHeight, card.implicitHeight)
                                 x: win.pageX(at)
-                                visible: !win.dropping && win.pageSeen(at)
+                                visible: at >= 0 && !win.dropping && win.pageSeen(at)
                             }
                             ButtonsCard {
                                 id: buttonsCard
@@ -1329,18 +1548,24 @@ PanelWindow {
     onShownChanged: if (!shown)
         haloMenu.close()
     function menuItems() {
+        // (in the menu bar it doesn't hide: the bar has no hiding of its own)
         return [
-            {
+            win.inBar ? null : {
                 "label": I18n.t("Спрятать на час", "Hide for an hour"),
                 "icon": "moon",
                 "run": () => Halo.hideFor(60 * 60 * 1000)
+            },
+            {
+                "label": I18n.t("Как тут всё устроено", "How it all works"),
+                "icon": "info",
+                "run": () => Tour.start(win.screen ? win.screen.name : "")
             },
             {
                 "label": I18n.t("Настройки Нимба…", "Halo settings…"),
                 "icon": "gear",
                 "run": () => Shell.openSettings("halo")
             }
-        ];
+        ].filter(x => x);
     }
 
     // someone records the microphone (orange), has the camera on (green) or takes the screen
@@ -1348,7 +1573,7 @@ PanelWindow {
     // a dot left of the pill or the arc (services/Sensors; Settings → Halo → «Privacy dot»)
     Item {
         id: privacy
-        visible: Config.halo.privacyDot !== false && Sensors.active && !win.full
+        visible: win.shown && Config.halo.privacyDot !== false && Sensors.active && !win.full
         readonly property real at: (win.open ? pill.height : ring.height) / 2
         width: privacyDots.width + win.u * 6
         height: win.u * 9
@@ -1479,8 +1704,6 @@ PanelWindow {
             return Wifi.connectivityText;
         case "power":
             return Power.statusText;
-        case "dlDone":
-            return I18n.t("Лежит на полке.", "It is on the shelf.");
         case "update":
             return Updates._lastSay;
         case "updated":
@@ -2320,8 +2543,19 @@ PanelWindow {
         hell: win.hell
         sunken: true
         readonly property color base: win.hell ? Theme.hellSunken : Theme.sunken
-        color: lit || (clickable && wellHov.hovered) ? Theme.mix(base, win.accent, 0.22) : base
+        color: Serp.on ? "transparent" : lit || (clickable && wellHov.hovered) ? Theme.mix(base, win.accent, 0.22) : base  // serp-skin
         edgeColor: lit ? win.accent : win.hell ? Theme.hellEdge : Theme.edge
+        // serp-skin: no bevels and no outline — the rounded plate below draws it
+        outline: !Serp.on
+        flat: Serp.on || settingsSkin === "windose" || p5 || (Theme.zine && !hell)
+        Rectangle {
+            visible: Serp.on
+            anchors.fill: parent
+            radius: Serp.radiusSmall
+            color: well.lit || (well.clickable && well.hovered) ? Serp.selected : Serp.surface0
+            border.width: well.lit ? 1 : 0
+            border.color: Serp.accent
+        }
         HoverHandler {
             id: wellHov
             cursorShape: well.clickable ? Qt.PointingHandCursor : Qt.ArrowCursor
@@ -2339,6 +2573,9 @@ PanelWindow {
         property real value: 0
         property bool paused: false
         property bool seekable: false
+        // a download's bar: RetroUI's crawling stripes over the trough of cells (the Win10 skin)
+        property bool striped: false
+        readonly property bool stripes: striped && !win.hell && Theme.win10
         signal seek(real frac)
         readonly property int cell: win.u * 3
         readonly property int gap: win.u
@@ -2349,10 +2586,25 @@ PanelWindow {
         Timer {
             interval: 120
             repeat: true
-            running: bb.value < 0 && !bb.paused && bb.visible && win.shown
+            running: !bb.stripes && bb.value < 0 && !bb.paused && bb.visible && win.shown
             onTriggered: bb.runAt = (bb.runAt + 1) % bb.n
         }
+        Rectangle {
+            visible: bb.stripes
+            width: parent.width
+            height: bb.cell
+            color: Qt.alpha(Theme.text, 0.16)
+            PxStripes {
+                width: bb.value < 0 ? parent.width : Math.round(parent.width * Math.max(0, Math.min(1, bb.value)))
+                height: parent.height
+                pixel: win.u
+                color: bb.paused ? Theme.textDim : win.accent
+                running: !bb.paused && win.shown
+                opacity: bb.value < 0 ? 0.5 : 1
+            }
+        }
         Row {
+            visible: !bb.stripes
             spacing: bb.gap
             Repeater {
                 model: bb.n
@@ -2361,7 +2613,7 @@ PanelWindow {
                     readonly property bool on: bb.value < 0 ? Math.abs(index - bb.runAt) < 2 : index < bb.lit
                     width: bb.cell
                     height: bb.cell
-                    color: on ? (bb.paused ? Theme.textDim : win.accent) : Qt.alpha(Theme.text, 0.16)
+                    color: on ? (bb.paused ? (Serp.on ? Serp.overlay : Theme.textDim) : win.accent) : Serp.on ? Serp.surface1 : Qt.alpha(Theme.text, 0.16)  // serp-skin
                 }
             }
         }
@@ -2382,7 +2634,7 @@ PanelWindow {
         property bool dim: false
         property bool bold: false
         property string kind: "body"
-        property color color: dim ? Theme.textDim : Theme.text
+        property color color: Serp.on ? (dim ? Serp.subtext1 : Serp.text) : dim ? Theme.textDim : Theme.text  // serp-skin
         property int align: Text.AlignLeft
         readonly property bool running: t.implicitWidth > width && rtHov.hovered
         property real off: 0
@@ -2464,7 +2716,7 @@ PanelWindow {
                 width: parent.width
                 text: hd.title
                 bold: true
-                color: hd.bad ? Theme.danger : Theme.text
+                color: hd.bad ? (Serp.on ? Serp.red : Theme.danger) : Serp.on ? Serp.text : Theme.text  // serp-skin
             }
             RunText {
                 visible: hd.line !== ""
@@ -2839,6 +3091,8 @@ PanelWindow {
         readonly property string kind: item ? item.kind : ""
         readonly property var t: win.timerOf(item)
         readonly property var s: win.simple(item)
+        // a notification's buttons besides «Open» (the default) and the reply
+        readonly property var noteButtons: kind === "notif" && Halo.flashNote ? Halo.flashNote.actions.filter(a => a.identifier !== "default" && a.identifier !== "inline-reply") : []
         spacing: win.u * 3
 
         // ---- a timer's end ----
@@ -2920,6 +3174,7 @@ PanelWindow {
             visible: card.kind === "shot"
             spacing: win.u * 2
             PxButton {
+                visible: win.shelfEnabled
                 compact: true
                 hell: win.hell
                 icon: "document"
@@ -3087,6 +3342,7 @@ PanelWindow {
                     width: parent.width
                     value: dlRow.f
                     paused: dlRow.modelData.paused
+                    striped: true
                 }
                 PxText {
                     width: parent.width
@@ -3105,8 +3361,69 @@ PanelWindow {
             dim: true
             text: I18n.t("Проценты появятся после перезапуска: ", "The percent comes after a restart of ") + Downloads.needRestart.join(", ")
         }
+        // a notification's own answers, as its corner card has them (NotificationCard): «Reply»
+        // with the field right here, the app's buttons («Remember», «Just this once»…), «Open»
+        Flow {
+            visible: card.kind === "notif" && !!Halo.flashNote && !win.replying && (Halo.flashNote.hasInlineReply || card.noteButtons.length > 0)
+            width: parent.width
+            spacing: win.u * 2
+            PxButton {
+                visible: !!Halo.flashNote && Halo.flashNote.hasInlineReply
+                compact: true
+                hell: win.hell
+                text: I18n.t("Ответить", "Reply")
+                onClicked: {
+                    Notifs.replyTo = Halo.flashNote;
+                    Qt.callLater(() => replyField.focusField());
+                }
+            }
+            Repeater {
+                model: card.noteButtons
+                PxButton {
+                    required property var modelData
+                    compact: true
+                    hell: win.hell
+                    text: modelData.text || modelData.identifier
+                    onClicked: {
+                        modelData.invoke();
+                        Notifs.dismissPopup(Halo.flashNote);
+                        Halo.flashDone();
+                    }
+                }
+            }
+        }
+        // the reply: Enter sends it, Esc puts the field away
         Row {
-            visible: !!card.s
+            visible: card.kind === "notif" && win.replying
+            width: parent.width
+            spacing: win.u * 2
+            PxField {
+                id: replyField
+                spell: true
+                width: parent.width - send.width - win.u * 2
+                anchors.verticalCenter: parent.verticalCenter
+                placeholder: Notifs.replyHint(Halo.flashNote) || I18n.t("Ответ… (Enter — отправить)", "Reply… (Enter sends)")
+                keepFocus: true
+                onAccepted: win.sendReply(text)
+                onKeyPressed: e => {
+                    if (e.key === Qt.Key_Escape) {
+                        Notifs.replyTo = null;
+                        e.accepted = true;
+                    }
+                }
+            }
+            PxButton {
+                id: send
+                compact: true
+                hell: win.hell
+                anchors.verticalCenter: parent.verticalCenter
+                text: I18n.t("Отправить", "Send")
+                enabled: replyField.text.trim() !== ""
+                onClicked: win.sendReply(replyField.text)
+            }
+        }
+        Row {
+            visible: !!card.s && !win.replying
             anchors.horizontalCenter: parent ? parent.horizontalCenter : undefined
             spacing: win.u * 2
             PxButton {
@@ -3177,11 +3494,16 @@ PanelWindow {
                 onClicked: Halo.chestWaiting = false
             }
             PxButton {
-                visible: card.kind === "dlDone"
+                visible: card.kind === "dlDone" && !!card.item.path && !win.onAir
                 compact: true
                 hell: win.hell
-                text: I18n.t("На полке", "On the shelf")
-                onClicked: win.openOn("shelf")
+                icon: "folder"
+                text: I18n.t("В папке", "Show in folder")
+                onClicked: {
+                    win.expanded = false;
+                    const path = card.item.path;
+                    FileSearch.reveal({ "path": path, "dir": path.slice(0, path.lastIndexOf("/")) || "/" });
+                }
             }
             PxButton {
                 visible: card.kind === "dl"
@@ -3541,7 +3863,7 @@ PanelWindow {
                     }
                 }
                 Repeater {
-                    model: Shelf.favs.concat(Shelf.loose)
+                    model: win.shelfEnabled ? Shelf.favs.concat(Shelf.loose) : []
                     ShelfTile {
                         cell: sc.cell
                         gap: sc.gap
@@ -3815,11 +4137,15 @@ PanelWindow {
             dim: true
         }
         Flow {
+            id: destinations
             // as wide as its targets, in the middle
-            width: Math.min(parent.width, (2 + Shelf.favs.filter(i => i.kind === "folder").length) * (win.px(44) + win.u * 3) - win.u * 3)
+            readonly property var folders: win.shelfEnabled ? Shelf.favs.filter(i => i.kind === "folder") : []
+            width: Math.min(parent.width, (1 + (win.shelfEnabled ? 1 : 0) + folders.length) * (win.px(44) + spacing) - spacing)
             anchors.horizontalCenter: parent.horizontalCenter
             spacing: win.u * 3
             DropTile {
+                visible: win.shelfEnabled
+                enabled: visible
                 target: "shelf"
                 icon: "document"
                 label: I18n.t("На полку", "To the shelf")
@@ -3830,7 +4156,7 @@ PanelWindow {
                 label: "Quick Share"
             }
             Repeater {
-                model: Shelf.favs.filter(i => i.kind === "folder")
+                model: destinations.folders
                 DropTile {
                     required property var modelData
                     target: "folder"
@@ -4017,6 +4343,20 @@ PanelWindow {
             hell: win.hell
             sunken: qtTap.pressed || qt.on
             color: qt.on ? win.accent : qtHover.hovered ? Theme.mix(win.hell ? Theme.hellFace : Theme.face, win.accent, 0.25) : win.hell ? Theme.hellFace : Theme.face
+            visible: !Serp.on  // serp-skin
+        }
+        // serp-skin: the tile as the skin's plate
+        Rectangle {
+            visible: Serp.on
+            anchors.fill: parent
+            radius: Serp.radiusSmall
+            color: qt.on ? Serp.accent : qtHover.hovered ? Serp.surface1 : Serp.surface0
+            scale: qtTap.pressed ? 0.97 : 1
+            Behavior on color {
+                ColorAnimation {
+                    duration: Serp.quick
+                }
+            }
         }
         Column {
             anchors.centerIn: parent
@@ -4025,13 +4365,13 @@ PanelWindow {
             PxIcon {
                 anchors.horizontalCenter: parent.horizontalCenter
                 name: qt.b.icon
-                ink: qt.on ? Theme.selectText : (Theme.dark ? Theme.text : Theme.edge)
+                ink: Serp.on ? (qt.on ? Serp.onAccent : Serp.text) : qt.on ? Theme.selectText : (Theme.dark ? Theme.text : Theme.edge)  // serp-skin
             }
             RunText {
                 width: qt.width - win.u * 6
                 align: Text.AlignHCenter
                 text: HaloButtons.label(qt.b)
-                color: qt.on ? Theme.selectText : Theme.text
+                color: Serp.on ? (qt.on ? Serp.onAccent : Serp.text) : qt.on ? Theme.selectText : Theme.text  // serp-skin
             }
         }
         HoverHandler {

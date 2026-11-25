@@ -17,6 +17,7 @@
 #   sounds; off = no animations at all (the shell, niri, hell), an optimisation mode
 #   angelos pixelWall [status] | on | off | size N | colors N | dither N — any wallpaper redrawn in
 #   big pixels (Settings → Wallpaper → Pixel wallpaper), a copy per screen; the file is not touched
+#   angelos studio [edit [picture]] | close | status — the wallpaper editor
 #   angelos scene edit [picture] | close | web [picture] | mcp — the author's live-wallpaper scene
 #   editor (a window of the shell; web: the same as a page in a browser) and its MCP server
 #   angelos author status|fetch|login — the author's own tools (the chapter editor), only for
@@ -43,8 +44,8 @@
 #   lid close|open | tablet on|off | rotate … — the rest of a laptop (`angelos laptop help`)
 #   angelos peripherals [list | refresh] — the charge of the mouse, the keyboard, the headphones
 #   (the bar's ampoules; Settings → Devices → Device charge)
-#   angelos devices [list | info [ID] | dump [ID] | sniff [ID] | check FILE… | status] — the devices'
-#   driver: Hall-effect keyboards and mice (Settings → Devices → Device driver; docs/devices.md)
+#   angelos devices [list | info [ID] | check FILE… | status] — the devices' driver: mice
+#   (Settings → Devices → Device driver; docs/devices.md)
 #   angelos cobweb [status | grow [id] [minutes] | demo | clear [id|all] | qte [id]] — the cobwebs
 #   on windows (Settings → Windows → Cobwebs)
 #   angelos autostart [list] | add APP | add-command NAME COMMAND… | on|off ID | remove ID — what
@@ -85,6 +86,10 @@ shell_env() {
   # shell keeps the GTK platform theme it was made with, apps get theirs back (Shell.childEnv)
   if [ "${QT_QPA_PLATFORMTHEME:-}" = qt6ct ]; then
     export ANGELOS_PRE_QT_QPA_PLATFORMTHEME=qt6ct QT_QPA_PLATFORMTHEME=gtk3
+  elif [ -z "${QT_QPA_PLATFORMTHEME:-}" ]; then
+    # Qt apps off dropped the line from niri's environment (qt-theme.py): no theme means hicolor
+    # and no icons of ours (#137)
+    export QT_QPA_PLATFORMTHEME=gtk3
   fi
   # Memory. Quickshell is linked with jemalloc, which gives every thread an arena of its own
   # (64 on a 16-core machine for the ~35 threads the shell has) and keeps freed pages for 10 s:
@@ -219,14 +224,32 @@ case "$1" in
   # → SIGABRT: Quickshell writes a crash report with the stack and the log tail
   # (~/.cache/quickshell/crashes, `angelos report`) and starts itself again in the
   # same process. Off with `echo off > ~/.config/angelos/guard`.
+  # A machine short of CPU, disk or memory (a build, a game starting) slows a healthy shell and its
+  # probes alike, and a restart only adds to that (#128, #140): about a minute then, not 15 s. Why it
+  # aborted goes to the journal: the pressure, the main thread and the render threads.
   # A probe starts a whole quickshell (~40 ms of CPU, and it wakes the shell), so it is
   # asked only when the main thread looks wrong — busy all the tick (spinning, as that
   # hang) or not woken once in it (stuck) — after a miss, and once a minute anyway
   # (ANGELOS_GUARD_EVERY). The look is two reads of /proc by the shell's builtins: a tick
   # starts nothing but its `sleep`.
+  # after a crash Quickshell starts again inside the same process (exec, no new pid): the helpers of
+  # the shell that crashed stay its children, their pipes read by nobody, and the new shell starts
+  # its own — two of each, a third after the next crash (#128). Those whose output pipe the shell
+  # no longer holds go; run by the shell at start (shell.qml), so the parent is the shell
+  stale)
+    sp="${2:-$PPID}"
+    fds="$(ls -l "/proc/$sp/fd" 2>/dev/null)" || exit 0
+    for p in $(pgrep -P "$sp"); do
+      [ "$p" = "$$" ] && continue
+      out="$(readlink "/proc/$p/fd/1" 2>/dev/null)" || continue
+      case "$out" in pipe:*) ;; *) continue ;; esac
+      printf '%s\n' "$fds" | grep -qF -- "$out" && continue
+      kill "$p" 2>/dev/null
+    done ;;
   guard)
     pid="${2:?pid}" misses=0 first="${ANGELOS_GUARD_FIRST:-45}" tick="${ANGELOS_GUARD_TICK:-5}" probe_timeout="${ANGELOS_GUARD_TIMEOUT:-5}"
     every="${ANGELOS_GUARD_EVERY:-60}" hz="$(getconf CLK_TCK 2>/dev/null || echo 100)" last_cpu="" last_sw="" since=0
+    psi="${ANGELOS_GUARD_PSI:-/proc/pressure}"
     # the main thread now: $state (R, S, T…), $cpu (ticks) and $sw (times it slept), or false
     # when unreadable
     main_thread() {
@@ -238,6 +261,31 @@ case "$1" in
         [ "$k" = voluntary_ctxt_switches: ] && { sw="$v"; break; }
       done <"/proc/$pid/task/$pid/status"
       [ -n "$sw" ]
+    }
+    # $worst: the most of the last 10 s the machine was short of something (/proc/pressure, 0 without
+    # it), $why: all three
+    pressure() {
+      worst=0 why=""
+      for f in cpu io memory; do
+        { read -r _ avg _ <"$psi/$f"; } 2>/dev/null || continue
+        avg="${avg#avg10=}" avg="${avg%.*}"
+        why="$why $f=$avg%"
+        [ "$avg" -gt "$worst" ] && worst="$avg"
+      done
+    }
+    # the main thread and what could hold it up: name=state/kernel wait
+    threads() {
+      seen=""
+      for t in "/proc/$pid/task"/*; do
+        { read -r comm <"$t/comm" && read -r line <"$t/stat"; } 2>/dev/null || continue
+        set -- ${line##*) }
+        case "${t##*/}:$1:$comm" in
+          "$pid":*|*:D:*|*:*:QSG*)
+            wait=""
+            { read -r wait <"$t/wchan"; } 2>/dev/null
+            seen="$seen $comm=$1/$wait" ;;
+        esac
+      done
     }
     sleep "$first"
     while kill -0 "$pid" 2>/dev/null; do
@@ -265,8 +313,14 @@ case "$1" in
           misses=$((misses + 1))
         fi
       fi
-      if [ "$misses" -ge 3 ]; then
-        echo "angelOS guard: pid $pid has not answered IPC for ~15 s, SIGABRT (crash report + restart)" >&2
+      limit=3
+      if [ "$misses" -ge "$limit" ]; then
+        pressure
+        [ "$worst" -ge 40 ] && limit=12
+      fi
+      if [ "$misses" -ge "$limit" ]; then
+        threads
+        echo "angelOS guard: pid $pid has not answered IPC for ~$((misses * 5)) s, SIGABRT (a hang, not a crash: crash report + restart); pressure:$why; threads:$seen" >&2
         kill -ABRT "$pid" 2>/dev/null
         misses=0 last_cpu=""
         sleep "$first"
@@ -400,6 +454,23 @@ case "$1" in
     [ $# -eq 1 ] && exec qs -c angelos ipc call angelos setup
     shift
     exec python3 "$SHELL_DIR/scripts/setup-cli.py" "$@" ;;
+  voice)
+    # Mod+Shift+V: dictation on/off; without voxtype say why instead of doing nothing (#151)
+    v="$HOME/.local/bin/voxtype"
+    pgrep -u "$(id -u)" -f "voxtype daemon" >/dev/null && exec "$v" record toggle
+    if [ ! -x "$v" ]; then
+      t="Голосовой ввод не установлен"; b="Включить: angelos setup → «Что ещё умеет angelOS» → «Голосовой ввод» (~1,6 ГБ)"
+    elif [ "$(cat "${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/niri-game-mode/state" 2>/dev/null)" = game ]; then
+      t="Голосовой ввод на паузе"; b="Игровой режим выключает его на время игры"
+    else
+      t="Голосовой ввод выключен"; b="Включить: systemctl --user enable --now voxtype.service"
+    fi
+    case "${LANG:-}" in ru*) ;; *)
+      case "$t" in *установлен) t="Voice typing is not installed"; b="Turn it on: angelos setup → «What else angelOS can do» → Voice input (~1.6 GB)" ;;
+        *паузе) t="Voice typing is paused"; b="Game mode turns it off while a game runs" ;;
+        *) t="Voice typing is off"; b="Turn it on: systemctl --user enable --now voxtype.service" ;; esac ;;
+    esac
+    exec notify-send -a angelOS -i audio-input-microphone "$t" "$b" ;;
   ws)
     # workspace switch through the shell (animated transitions), niri directly as a fallback
     target="$(printf '%s' "${2:-}" | tr -cd 'a-z0-9-')"
@@ -446,6 +517,11 @@ case "$1" in
       *) exec niri msg action focus-window-previous ;;
     esac
     ;;
+  studio)
+    # the wallpaper editor, a window of the shell (services/WallStudio)
+    pic="${3:-}"
+    [ -n "$pic" ] && pic="$(realpath -- "$pic" 2>/dev/null || printf '%s' "$pic")"
+    exec qs -c angelos ipc call angelos studio "${2:-edit}${pic:+ $pic}" ;;
   scene)
     # which parts of a wallpaper come alive: the scene editor (`angelos scene edit [picture]`, a window of the shell,
     # scripts/scene-editor) and its MCP server for Claude (`angelos scene mcp`: the author's, owner/scene-editor)
@@ -479,7 +555,7 @@ case "$1" in
     # the devices' driver: the shell's side (status) through IPC, the rest is the helper itself
     shift
     case "${1:-list}" in
-      status|lend|back|rt|mode|pair|unpair|restore|failed|key|pairs|mouse|state|open) exec qs -c angelos ipc call angelos devices "$*" ;;
+      status|restore|failed|mouse|state|open) exec qs -c angelos ipc call angelos devices "$*" ;;
       *) exec python3 "$SHELL_DIR/scripts/devices.py" "$@" ;;
     esac ;;
   apps)    shift; exec qs -c angelos ipc call angelos apps "$*" ;;
@@ -548,6 +624,14 @@ case "$1" in
       shift; exec python3 "$SHELL_DIR/owner/debug/theme-cycles.py" "$@"
     fi
     exec qs -c angelos ipc call angelos debug "$*" ;;
+  chalk)
+    # the chalk (niri's Mod+Alt+left button: on when pressed, off when let go): the shell's socket, else qs ipc
+    what="$(printf '%s' "${2:-off}" | tr -cd 'a-z')"
+    sock="${XDG_RUNTIME_DIR:-/run/user/$(id -u)}/angelos/ctl.sock"
+    if [ -S "$sock" ] && command -v socat >/dev/null 2>&1 && printf 'chalk %s\n' "$what" | socat -t1 - "UNIX-CONNECT:$sock" 2>/dev/null | grep -q '^ok'; then
+      exit 0
+    fi
+    exec qs -c angelos ipc call angelos chalk "$what" ;;
   lens)
     # the lens at the pointer (niri keys Mod+Alt+= / - / 0): the shell's socket, else qs ipc
     what="$(printf '%s' "${2:-toggle}" | tr -cd 'a-z')"

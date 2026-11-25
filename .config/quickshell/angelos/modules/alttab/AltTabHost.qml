@@ -6,13 +6,15 @@ import Quickshell.Wayland
 import qs.config
 import qs.services
 import qs.widgets
+import qs.modules.serp  // serp-skin
 
 // The Alt+Tab switcher (services/AltTab) on the screen Alt+Tab was pressed on.
 // It exists only while it is shown, so a quick Alt+Tab tap never takes the
 // keyboard from the app. Keys: Tab / arrows move, Enter or letting Alt go
 // picks, Esc cancels, Delete closes the highlighted window; the mouse picks too, and a
 // click beside the switcher (on any screen) cancels it.
-// ⌘Tab (AltTab.mode "apps") shows the apps the Mac way (AltTabMac); letting ⌘ go picks.
+// ⌘Tab (AltTab.mode "apps"), and Alt+Tab in Golden Gate, show the apps the Mac way (AltTabMac);
+// letting the key go picks.
 Scope {
     LazyLoader {
         active: AltTab.shown
@@ -83,7 +85,7 @@ Scope {
                 }
                 // the fallback when the keyboard watcher is not allowed to read keys
                 Keys.onReleased: e => {
-                    const mod = AltTab.mode === "apps" ? [Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R] : [Qt.Key_Alt, Qt.Key_AltGr];
+                    const mod = AltTab.modKey === "meta" ? [Qt.Key_Meta, Qt.Key_Super_L, Qt.Key_Super_R] : [Qt.Key_Alt, Qt.Key_AltGr];
                     if (mod.includes(e.key)) {
                         if (!AltTab.demo)
                             AltTab.commit();
@@ -99,7 +101,17 @@ Scope {
             readonly property bool hellSkin: Angel.demon && Config.y2k.hellAltTab === "skin"
             readonly property int skinPad: 0
             // Golden Gate's ⌘Tab panel is Liquid Glass: niri blurs under its rounded slab
-            BackgroundEffect.blurRegion: AltTab.mode === "apps" && GoldenGate.on && GoldenGate.blurOn ? atBlur : null
+            BackgroundEffect.blurRegion: Serp.on ? (Serp.blurOn && !win.hellOwn ? serpAtBlur : null) : AltTab.mode === "apps" && GoldenGate.on && GoldenGate.blurOn ? atBlur : null  // serp-skin
+            // serp-skin: niri's blur under the skin's island, and the wallpaper for its liquid glass
+            Region {
+                id: serpAtBlur
+                item: stage
+                radius: Math.min(Serp.px(24), Math.round(Serp.radius * 1.4))
+            }
+            SerpBackdrop {
+                id: serpAtBack
+                origin: Qt.point(0, 0)
+            }
             Region {
                 id: atBlur
                 item: stage
@@ -145,7 +157,7 @@ Scope {
                     id: view
                     anchors.fill: parent
                     anchors.topMargin: win.skinPad
-                    sourceComponent: AltTab.mode === "apps" ? mac : win.hellOwn ? hell : AltTab.style === "ngo" ? ngo : AltTab.style === "y2k" ? y2k : angelos
+                    sourceComponent: Serp.on && !win.hellOwn ? serpLook : AltTab.mode === "apps" ? mac : win.hellOwn ? hell : AltTab.style === "ngo" ? ngo : AltTab.style === "y2k" ? y2k : angelos  // serp-skin
                     layer.enabled: win.hellSkin
                     layer.effect: ShaderEffect {
                         property real keep: 0.35
@@ -186,6 +198,14 @@ Scope {
                 id: hell
                 AltTabHell {
                     host: win
+                }
+            }
+            // serp-skin: the skin's switcher
+            Component {
+                id: serpLook
+                SerpAltTab {
+                    host: win
+                    backdrop: serpAtBack
                 }
             }
             Component {

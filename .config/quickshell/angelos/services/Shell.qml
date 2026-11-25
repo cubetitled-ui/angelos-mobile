@@ -59,8 +59,9 @@ Singleton {
     property bool settingsWarm: false        // the main Settings window is built ahead, hidden, while it is likely to be opened (modules/LazyWindows)
     property bool bootCover: false           // …the black second before it, at login
     property bool bootCoverShown: false      // …its first frame is out
-    // the wallpaper, bar and Dock wait for the cover's first frame, so they are never seen before it
-    readonly property bool desktopHeld: bootCover && !bootCoverShown
+    // the wallpaper, bar and Dock wait for the cover's first frame, so they are never seen before it;
+    // the live ISO's installer has no desktop under it at all (no Halo popping up over its questions)
+    readonly property bool desktopHeld: installer || bootCover && !bootCoverShown
     // where it shows: the screens picked (all when none), streamed ones skipped while stream mode is on
     readonly property var bootScreens: screens.filter(s => (!(Config.y2k.bootScreens || []).length || Config.y2k.bootScreens.includes(s.name)) && StreamMode.effectsOn(s.name))
     // the shell's own pid: its windows (settings, osu!mini…) share it, so
@@ -89,6 +90,8 @@ Singleton {
     property bool polkitAsking: false
     property var setupHost: null              // the screen the setup wizard asks on (SetupWizard)
     readonly property bool dev: Quickshell.env("ANGELOS_DEV") === "1"
+    // the live ISO: the shell is only the installer (modules/installer; iso/ sets it through environment.d)
+    readonly property bool installer: Quickshell.env("ANGELOS_INSTALLER") === "1"
     // niri sends "angelOS [dev]" windows to the non-stream monitor (cfg/rules.kdl)
     readonly property string appTitle: dev ? "angelOS [dev]" : "angelOS"
     // demo/recording mode: popups open from IPC without an input grab
@@ -175,8 +178,11 @@ Singleton {
         launcherOpen = false;
         startScreen = screen;
     }
-    function closeStart() {
+    signal dismissStartOverlay
+    function closeStart(immediate) {
         startScreen = "";
+        if (immediate)
+            dismissStartOverlay();
     }
     // the Golden Gate skin's Spotlight in a browsing mode ("apps": every app as a grid — the
     // Dock's Apps, macOS's successor of Launchpad); the look takes it when it opens
@@ -333,6 +339,8 @@ Singleton {
     }
     // with no page given Settings open on Home (a window already open stays where it is)
     function openSettings(page, sub) {
+        // Settings takes focus now, even if Start is still playing its closing animation.
+        closeStart(true);
         sessionConfirm = "";
         // an old page id leads to its page in the tree (SettingsTree.resolve: "bar" → taskbar…);
         // the views with a home of their own (a folder of icons, the tiles) open there
@@ -644,6 +652,9 @@ Singleton {
     // leaves a black screen; a click on it takes it away too. The dev stand never sleeps the
     // machine: it plays the fade and only logs.
     property bool sleepFx: false
+    // logind said the machine goes down (modules/lock: PrepareForSleep true), until it wakes:
+    // the black stays up however long the freezing and the GPU take
+    property bool asleep: false
     function suspend() {
         if (sleepFx)
             return;
@@ -661,9 +672,13 @@ Singleton {
             root.sleepOff.restart();
         }
     }
+    // the suspend never happened (refused, an inhibitor): the picture comes back after a while
     property Timer sleepOff: Timer {
         interval: 4000
-        onTriggered: root.sleepFx = false
+        onTriggered: if (root.asleep)
+            restart();
+        else
+            root.sleepFx = false
     }
     onResumed: {
         sleepOff.stop();

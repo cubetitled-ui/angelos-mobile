@@ -7,10 +7,11 @@ import qs.config
 import qs.services
 import qs.widgets
 import qs.modules.mac
+import qs.modules.serp  // serp-skin
 
 // Start menu as a layer-shell overlay: opens from the Start button, from a
 // Meta tap or over IPC, takes the keyboard and closes on a click outside.
-// Looks (Settings → Bar → Start): classic Win98 list, Windows 11 panel — by the button;
+// Looks (Settings → Bar → Start): classic Win98 list, Windows 11 panel (the Win10 skin: tiles) — by the button;
 // iPhone-like grid, PSP XMB — the whole screen; Spotlight — a search pill centred in the
 // upper third. All of them animate
 // through `reveal` (0 → 1) and share the body interface: closeRequested, current,
@@ -31,13 +32,13 @@ Variants {
         readonly property bool hellish: Angel.demon && Config.y2k.hellStart === "hell"
         readonly property bool hellSkin: Angel.demon && Config.y2k.hellStart === "skin"
         // the Golden Gate skin: its own Spotlight (modules/mac/MacSpotlight)
-        readonly property string style: hellish ? "hell" : GoldenGate.on ? "mac" : StartPrefs.styles.includes(Config.bar.startStyle) ? Config.bar.startStyle : "classic"
+        readonly property string style: hellish ? "hell" : Serp.on ? "serp" : GoldenGate.on ? "mac" : StartPrefs.current  // serp-skin
         readonly property bool full: style === "fullscreen" || style === "xmb"
-        readonly property bool spot: style === "spotlight" || style === "mac"
+        readonly property bool spot: style === "spotlight" || style === "mac" || style === "serp"  // serp-skin
         property bool shown: false
         property real reveal: 0
         // this look's deep settings (services/StartPrefs: Settings → Bar → Start → Fine-tune)
-        readonly property var prefs: StartPrefs.of(style === "hell" ? "classic" : style === "mac" ? "spotlight" : style)
+        readonly property var prefs: StartPrefs.of(style === "hell" ? "classic" : style === "mac" || style === "serp" ? "spotlight" : style)  // serp-skin
 
         screen: modelData
         visible: shown
@@ -91,18 +92,27 @@ Variants {
             function onStartPrefillChanged() {
                 win.takePrefill();
             }
+            function onDismissStartOverlay() {
+                if (!win.shown)
+                    return;
+                appMenu.close();
+                revealAnim.stop();
+                win.reveal = 0;
+                win.finishClose();
+            }
+        }
+        // Clear the typed text so the search bindings stop running behind the closed menu.
+        function finishClose() {
+            shown = false;
+            if (body.item && body.item.setQuery)
+                body.item.setQuery("");
         }
         NumberAnimation {
             id: revealAnim
             target: win
             property: "reveal"
-            // closed: the typed text goes too, so the results bindings (apps,
-            // settings, the calculator) don't keep re-running behind a hidden menu
-            onFinished: if (!win.open) {
-                win.shown = false;
-                if (body.item && body.item.setQuery)
-                    body.item.setQuery("");
-            }
+            onFinished: if (!win.open)
+                win.finishClose()
         }
 
         // where the Start button of this screen sits (layer shell does not tell
@@ -141,7 +151,10 @@ Variants {
         // (the pixel Spotlight's pill and list are near opaque; its box is mostly air. Golden
         // Gate's is Liquid Glass: blur under its capsule and its results only)
         readonly property var macLook: win.style === "mac" && body.item && body.item.capsuleItem ? body.item : null
-        BackgroundEffect.blurRegion: !win.shown ? null : win.macLook ? (GoldenGate.blurOn ? macBlur : null) : Config.appearance.blur && !win.spot ? blurRegion : null
+        // (Golden Gate's: none while it drops in. Its regions follow the capsule and the panel, and
+        // those don't move inside the body that does: the blur stayed where the first frame had
+        // them, Theme.u * 10 higher, a second band of glass over the capsule. Set anew at rest)
+        BackgroundEffect.blurRegion: !win.shown ? null : win.macLook ? (GoldenGate.blurOn && !revealAnim.running ? macBlur : null) : Config.appearance.blur && !win.spot ? blurRegion : null
         Region {
             id: blurRegion
             item: win.full ? catcher : body
@@ -155,6 +168,11 @@ Variants {
             Region {
                 item: win.macLook && win.macLook.panelItem.visible ? win.macLook.panelItem : null
                 radius: win.macLook ? win.macLook.panelItem.radius : 0
+            }
+            // an app's menu (a right click in Spotlight)
+            Region {
+                item: win.macLook && win.macLook.menuItem && win.macLook.menuItem.visible ? win.macLook.menuItem : null
+                radius: GoldenGate.menuRadius
             }
         }
 
@@ -210,7 +228,7 @@ Variants {
             // win11 (and anything over a centred taskbar) slides up like Windows 11;
             // Fine-tune → Animation can make any of them fade, slide or zoom instead
             readonly property string kind: win.prefs.animKind || "auto"
-            readonly property bool slides: kind === "slide" || (kind === "auto" && (win.style === "win11" || Config.bar.taskbarAlign === "center"))
+            readonly property bool slides: kind === "slide" || (kind === "auto" && (win.style === "win11" || win.style === "tiles" || Config.bar.taskbarAlign === "center"))
             readonly property bool zooms: kind === "zoom" || (kind === "auto" && (win.style === "classic" || win.style === "hell") && !slides)
             // Spotlight: a fifth down the screen, dropping in a little
             y: win.full ? 0 : win.spot ? Math.round(win.height * 0.2) - (kind === "auto" || kind === "slide" ? (1 - win.reveal) * Theme.u * 10 : 0) : restY + (slides && !win.side ? (win.above ? 1 : -1) * (1 - win.reveal) * Theme.u * 24 : 0)
@@ -224,8 +242,10 @@ Variants {
                     "fullscreen": fullComp,
                     "xmb": xmbComp,
                     "win11": win11Comp,
+                    "tiles": tilesComp,
                     "spotlight": spotComp,
                     "mac": macComp,
+                    "serp": serpComp,  // serp-skin
                     "hell": hellComp
                 })[win.style] || classicComp
             // hell's version of whatever look this is
@@ -280,6 +300,10 @@ Variants {
             StartWin11 {}
         }
         Component {
+            id: tilesComp
+            StartTiles {}
+        }
+        Component {
             id: fullComp
             StartFullscreen {
                 reveal: win.reveal
@@ -302,6 +326,11 @@ Variants {
         Component {
             id: macComp
             MacSpotlight {}
+        }
+        // serp-skin: Start in the Serpantinum look
+        Component {
+            id: serpComp
+            SerpLauncher {}
         }
         Component {
             id: hellComp

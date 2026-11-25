@@ -11,7 +11,7 @@ import qs.modules.settings.kit
 // Settings → Halo (Нимб): the pixel Dynamic Island at the top centre (services/Halo, modules/halo)
 CatPage {
     heading: I18n.t("Нимб", "Halo")
-    subtitle: I18n.t("Капсулы сверху по центру: музыка, таймеры, загрузки. Брось на Нимб файл — он подождёт на Полке.", "Pills at the top centre: music, timers, downloads. Drop a file on the Halo to keep it on the Shelf.")
+    subtitle: I18n.t("Капсулы сверху по центру: музыка, таймеры и загрузки.", "Pills at the top centre: music, timers and downloads.")
     id: page
     // the look, as pictures: each a small Halo at rest in its colours
     CatGroup {
@@ -196,12 +196,19 @@ CatPage {
             checked: Config.halo.enabled
             onToggled: c => Config.halo.enabled = c
         }
+        CatNote {
+            present: GoldenGate.haloInBar
+            dim: true
+            text: I18n.t("Нимб сейчас часть строки меню Golden Gate: своей полосы у него нет, сам он не прячется. Отдельным Нимбом его делает выключатель «Нимб в строке меню» (Golden Gate → Внешний вид).", "The Halo is a part of the Golden Gate menu bar now: no strip of its own, it doesn't hide by itself. The «Halo in the menu bar» switch (Golden Gate → Appearance) makes it a Halo of its own again.")
+        }
         CatChoice {
+            // a part of Golden Gate's menu bar, it keeps no strip and never hides (Mac → Appearance)
+            present: !GoldenGate.haloInBar
             label: I18n.t("Окна и Нимб", "Windows and the Halo")
             hint: ({
                     "bar": I18n.t("как меню-бар Mac: у Нимба своя полоса, окна начинаются и остаются под ним; раскрытая карточка всё равно ложится поверх", "Like a Mac's menu bar: the Halo has a strip of its own, windows start and stay below it; the open card still lies over them"),
-                    "maximized": I18n.t("под Нимб не заезжают только развёрнутые и прилипшие к краю окна, остальные могут", "Only maximized and snapped windows keep clear of the Halo, the rest may go under it"),
-                    "hide": I18n.t("полосы нет: окно коснулось верха — Нимб прячется, подведи мышь к верхнему краю — вернётся", "No strip: when a window touches the top the Halo hides; move the pointer to the top edge to bring it back")
+                    "maximized": I18n.t("полосы нет: окна с заголовком angelOS встают до самого верха, заголовок обходит Нимб; браузер и окна со своим заголовком под Нимб не заезжают; это режим Desktop — в Ленте остаётся полоса", "No strip: windows with angelOS's title bar go up to the top, the bar steps around the Halo; the browser and windows with a title bar of their own keep clear of it; in Desktop only — in the Strip the Halo keeps a strip of its own"),
+                    "hide": I18n.t("полосы нет: окно коснулось верха — Нимб прячется, подведи мышь к верхнему краю — вернётся; пока он спрятан, уведомления приходят в угол, а строка песни — в панель", "No strip: when a window touches the top the Halo hides; move the pointer to the top edge to bring it back; while it hides, notifications come to the corner and the song's line to the bar")
                 })[Config.halo.reserve ? Config.halo.windows : ""] || I18n.t("сейчас Нимб лежит поверх окон", "Now the Halo lies over the windows")
             model: [
                 {
@@ -209,7 +216,7 @@ CatPage {
                     "value": "bar"
                 },
                 {
-                    "label": I18n.t("Развёрнутые", "Maximized"),
+                    "label": I18n.t("Вокруг Нимба", "Around it"),
                     "value": "maximized"
                 },
                 {
@@ -326,18 +333,19 @@ CatPage {
             checked: Config.halo.calls !== false
             onToggled: c => Config.halo.calls = c
         }
+        CatToggle {
+            label: I18n.t("Полка", "Shelf")
+            hint: I18n.t("Вкладка для файлов и заметок", "A tab for files and notes")
+            checked: Config.halo.shelf
+            onToggled: v => Config.halo.shelf = v
+        }
     }
     // the rest of what it can show (Settings → Halo → More)
+    // the Halo with the music's bass — shown on the Music and rhythm page (tree.json "rhythm")
     CatGroup {
-        name: "show-more"
-        title: I18n.t("Что ещё показывать", "What else it shows")
-        icon: "eye"
-        CatToggle {
-            label: I18n.t("Точка приватности", "Privacy dot")
-            hint: I18n.t("Оранжевая — пишут микрофон, зелёная — камера, фиолетовая — снимают экран. Наведи — скажет кто.", "Orange: the mic. Green: the camera. Purple: the screen is captured. Point at it to see who.")
-            checked: Config.halo.privacyDot
-            onToggled: c => Config.halo.privacyDot = c
-        }
+        name: "bass"
+        title: I18n.t("Нимб", "Halo")
+        icon: "music"
         CatToggle {
             label: I18n.t("Свечение в такт басам", "Glow with the bass")
             hint: I18n.t("капсула с музыкой отзывается на плотный бас и на удары", "the music's pill answers a dense bass and the kicks")
@@ -360,6 +368,23 @@ CatPage {
             ]
             currentValue: Config.halo.bassStyle
             onActivated: v => Config.halo.bassStyle = v
+        }
+    }
+    CatGroup {
+        name: "show-more"
+        title: I18n.t("Что ещё показывать", "What else it shows")
+        icon: "eye"
+        CatToggle {
+            label: I18n.t("Точка приватности", "Privacy dot")
+            hint: I18n.t("Оранжевая — пишут микрофон, зелёная — камера, фиолетовая — снимают экран. Наведи — скажет кто.", "Orange: the mic. Green: the camera. Purple: the screen is captured. Point at it to see who.")
+            checked: Config.halo.privacyDot
+            onToggled: c => Config.halo.privacyDot = c
+        }
+        CatLink {
+            label: I18n.t("Свечение в такт басам", "Glow with the bass")
+            hint: I18n.t("в «Музыке и ритме»", "In Music and rhythm")
+            page: "rhythm"
+            group: "bass"
         }
         CatToggle {
             label: I18n.t("Цвет обложки", "Cover colour")
@@ -384,6 +409,10 @@ CatPage {
                 {
                     label: I18n.t("Только конец таймера", "A timer's end only"),
                     value: "timer"
+                },
+                {
+                    label: I18n.t("Таймер и уведомления (со звуком)", "A timer's end and notifications (with sound)"),
+                    value: "notify"
                 }
             ]
             currentValue: Config.halo.overFullscreen
@@ -536,7 +565,7 @@ CatPage {
         }
         CatButton {
             label: I18n.t("Подсказки при наведении", "Hints on hover")
-            hint: I18n.t("первые несколько раскрытий в покое объясняют колёсико, полку и меню", "the first few openings at rest explain the wheel, the shelf and the menu")
+            hint: I18n.t("первые несколько раскрытий в покое объясняют колёсико и меню", "the first few openings at rest explain the wheel and the menu")
             compact: true
             text: Config.halo.hintsLeft > 0 ? I18n.t("Ещё покажутся: ", "Still to show: ") + Config.halo.hintsLeft : I18n.t("Показать снова", "Show again")
             enabled: Config.halo.hintsLeft < 3
@@ -576,7 +605,8 @@ CatPage {
                         readonly property var b: HaloButtons.catalog.find(x => x.id === modelData) || ({})
                         readonly property bool on: btnList.on.includes(modelData)
                         width: parent.width
-                        height: rowBox.implicitHeight
+                        visible: modelData !== "note" || Config.halo.shelf
+                        height: visible ? rowBox.implicitHeight : 0
                         z: drag.active ? 1 : 0
                         transform: Translate {
                             y: drag.active ? drag.translation.y : 0

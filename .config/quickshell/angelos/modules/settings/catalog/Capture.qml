@@ -249,20 +249,20 @@ CatPage {
             onToggled: v => Config.circle.liveText = v
         }
         CatToggle {
-            label: I18n.t("Ссылки — в мини-остров", "Links into the mini island")
+            label: I18n.t("Ссылки — в мини-браузер", "Links into the mini browser")
             hint: I18n.t("Ссылки открываются в маленьком окне в углу, а не в браузере. Win+Alt+I — клики сквозь него.", "Links open in a small corner window instead of the browser. Win+Alt+I clicks through it.")
             checked: Config.island.enabled
             onToggled: v => Config.island.enabled = v
         }
         CatToggle {
             label: I18n.t("Кнопка «Найти картинкой»", "“Search the picture” button")
-            hint: I18n.t("отправляет обведённый кусок в Google Lens", "sends the circled piece to Google Lens")
+            hint: I18n.t("ищет обведённый кусок по картинке в Google", "searches Google by the circled piece")
             checked: Config.circle.lens
             onToggled: v => Config.circle.lens = v
         }
         CatToggle {
             present: Config.circle.lens
-            label: I18n.t("Результаты Lens в окне angelOS", "Lens results in an angelOS window")
+            label: I18n.t("Поиск по картинке — в окне angelOS", "Picture search in an angelOS window")
             hint: I18n.t("Похожие картинки и текст — в своём окне. Выключено — страница Google в маленьком окне.", "Similar pictures and text in a window of its own. Off: Google's page in the small window.")
             checked: Config.circle.lensWindow
             onToggled: v => Config.circle.lensWindow = v
@@ -362,7 +362,7 @@ CatPage {
         // services/Timelapse: gpu-screen-recorder at a frame a second, glued at midnight
         CatCustom {
             label: I18n.t("Таймлапс дня", "The day's timelapse")
-            hint: !Capture.canReplay ? I18n.t("Нужна программа записи: sudo pacman -S gpu-screen-recorder", "Needs the recorder: sudo pacman -S gpu-screen-recorder") : I18n.t("главный экран весь день, кадр в секунду, маленький; в полночь — «Таймлапс <дата>.mp4» в папке записей, со временем в углу. Пишется всё — что выкладывать, решаешь ты", "The main screen all day, a frame a second, small; at midnight «Таймлапс <date>.mp4» in the recordings folder, the time in a corner. Everything is recorded: what to post is yours")
+            hint: !Capture.canReplay ? I18n.t("Нужна программа записи: sudo pacman -S gpu-screen-recorder", "Needs the recorder: sudo pacman -S gpu-screen-recorder") : I18n.t("Главный экран весь день, кадр в секунду. Когда ты говоришь, кричишь, смеёшься или чат взрывается — сохраняются 20 секунд со звуком. В полночь — «Таймлапс <дата>.mp4»: 15 секунд дня и пять лучших моментов. Что выкладывать, решаешь ты", "The main screen all day, a frame a second. When you talk, shout, laugh or the chat blows up, 20 seconds with sound are kept. At midnight «Таймлапс <date>.mp4»: 15 seconds of the day and its five best moments. What to post is yours")
             CatBox {
                 Row {
                     spacing: Theme.u * 3
@@ -385,7 +385,7 @@ CatPage {
         CatChoice {
             present: Config.capture.timelapse
             label: I18n.t("Кадр ролика", "A frame of the video")
-            hint: I18n.t("раз во сколько секунд дня — меньше значит длиннее ролик (за 8 часов: 30 с — около 40 с видео)", "Every how many seconds of the day: less means a longer video (8 hours at 30 s: about 40 s of video)")
+            hint: I18n.t("Раз во сколько секунд дня. Есть моменты — таймлапс сжимается до 15 с, нет — за 8 часов при 30 с около 40 с видео", "Every how many seconds of the day. With moments the timelapse is squeezed to 15 s; without, 8 hours at 30 s make about 40 s of video")
             model: [10, 30, 60].map(n => ({
                         "label": I18n.t(n + " с", n + " s"),
                         "value": n
@@ -414,6 +414,18 @@ CatPage {
                     }))
             currentValue: Config.capture.discordMb
             onActivated: v => Config.capture.discordMb = v
+        }
+        // extras/mediafix: Strata's and Nautilus's «Prepare for DaVinci Resolve», Quick Look's «for editing» (#126)
+        CatCustom {
+            wide: true
+            CatBox {
+                DirRow {
+                    label: I18n.t("Папка для видео под DaVinci", "Folder for DaVinci videos")
+                    key: "mediafixDir"
+                    fallback: "~/Videos/MediaFix"
+                    pickTitle: I18n.t("Куда класть видео для DaVinci Resolve", "Where videos for DaVinci Resolve go")
+                }
+            }
         }
         // the keys pressed, on screen (services/KeyCast): for guides and streams
         CatToggle {

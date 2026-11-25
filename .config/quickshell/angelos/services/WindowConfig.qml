@@ -91,6 +91,14 @@ Singleton {
     // Mod+Ctrl+Shift+M and the bar's mode button flip it too. Golden Gate is always Desktop and
     // leaves the switch alone, so the pixel skins get back what they had.
     readonly property bool floatAll: GoldenGate.on || Config.windows.floatAll
+    // angel-niri's Desktop: it keeps the empty desk at the end out of sight, a "+" opens it
+    // (Niri.openSpareDesk): Mission Control's, the Golden Gate menu bar's (MacDesks). Shown while
+    // the last desk has windows (niri's own test: an empty last desk in front is the new one)
+    readonly property bool desktopMode: Niri.nativeMinimize && floatAll
+    function newDeskShown(output) {
+        const l = Niri.workspacesOn(output);
+        return desktopMode && l.length > 0 && Niri.windowsOn(l[l.length - 1].id).length > 0;
+    }
     // the OSD and the first-time hint (modules/osd/Osd.qml): a flip by hand, not a skin change
     signal modeFlipped(bool desktop, bool locked)
     property var _floatedByUs: []
@@ -101,6 +109,17 @@ Singleton {
         }
         if (Config.windows.floatAll === on)
             return;
+        // each side's windows come back as they were (off by default)
+        if (Config.windows.stackMemory && Niri.nativeMinimize) {
+            StackMemory.run(on ? "strip" : "desk", on ? "desk" : "strip", () => {
+                if (Config.windows.floatAll === on)
+                    return;
+                Config.windows.floatAll = on;
+                root.modeFlipped(on, false);
+                Sounds.play(on ? "desktopOn" : "desktopOff");
+            }, null);
+            return;
+        }
         Config.windows.floatAll = on;
         modeFlipped(on, false);
         Sounds.play(on ? "desktopOn" : "desktopOff");
@@ -149,8 +168,9 @@ Singleton {
     }
     onPixelCornersChanged: applyCorners()
     // angel-niri: window shadows as dithered 2 px dots, the focused one in the accent (its glow);
-    // colours and softness are templates/niri.kdl's `shadow` (no `on` there: stock niri draws none)
-    readonly property bool pixelShadow: Niri.nativeMinimize && Config.windows.pixelShadow && !GoldenGate.on
+    // colours and softness are templates/niri.kdl's `shadow` (no `on` there: stock niri draws none).
+    // None in Desktop (Golden Gate included): the owner wants its windows flat
+    readonly property bool pixelShadow: Niri.nativeMinimize && Config.windows.pixelShadow && !floatAll
     function applyShadow() {
         if (Niri.nativeMinimize)
             Niri.action("SetPixelShadow", {
@@ -170,8 +190,9 @@ Singleton {
             });
     }
     onPixelOverviewChanged: applyOverview()
-    // angel-niri: a sparse grid of dark dots over every window but the focused one
-    readonly property bool inactiveDim: Niri.nativeMinimize && Config.windows.inactiveDim && !GoldenGate.on
+    // angel-niri: a sparse grid of dark dots over every window but the focused one;
+    // none in Desktop (Golden Gate included), like the shadows: its windows stay flat
+    readonly property bool inactiveDim: Niri.nativeMinimize && Config.windows.inactiveDim && !floatAll
     function applyDim() {
         if (Niri.nativeMinimize)
             Niri.action("SetInactiveDim", {
@@ -196,6 +217,20 @@ Singleton {
     }
     onRememberChanged: applyRemember()
     property var places: ({})            // app-id -> {output, workspace (a name or null), workspace_idx (from 0), floating}
+    // every program in Desktop where and as big as it was closed (Settings → Windows → Program
+    // places; off by default, pins win): scripts/window-memory.py, told whether Desktop is on
+    Process {
+        id: memoryDaemon
+        running: Config.ready && Niri.available && Config.windows.rememberAll === true
+        stdinEnabled: true
+        command: ["python3", "-u", Quickshell.shellDir + "/scripts/window-memory.py"]
+        onRunningChanged: if (running)
+            tell()
+        function tell() {
+            if (running)
+                write("desk " + (root.floatAll ? "on" : "off") + "\n");
+        }
+    }
     // where a window is now: {output, idx (from 1), name, floating}; null when minimized
     function placeOf(w) {
         const ws = w ? Niri.workspaceById(w.workspace_id) : null;
@@ -281,6 +316,19 @@ Singleton {
             });
     }
     onKeepOnCopyChanged: applyKeepOnCopy()
+    // angel-niri: entering Desktop the other desks' windows are thrown in, leaving thrown back;
+    // where a far one hits, angel-niri breaks the picture itself for a few seconds
+    readonly property bool deskThrow: Niri.nativeMinimize && Config.windows.deskThrow
+    function applyDeskThrow() {
+        if (Niri.nativeMinimize)
+            Niri.action("SetDeskThrow", {
+                "on": deskThrow,
+                "strength": ["calm", "normal", "wild"].indexOf(Config.windows.deskThrowFeel) < 0 ? 1 : ["calm", "normal", "wild"].indexOf(Config.windows.deskThrowFeel)
+            });
+    }
+    onDeskThrowChanged: applyDeskThrow()
+    readonly property string deskThrowFeel: Config.windows.deskThrowFeel
+    onDeskThrowFeelChanged: applyDeskThrow()
     // angel-niri: throwing floating windows — they fly on after a drag, bounce, squash, sway
     readonly property var windowThrow: {
         const w = Config.windows;
@@ -311,14 +359,25 @@ Singleton {
                 // one side for every window, by the skin (GTK's follows it, gtk-live.py): Desktop
                 // as Windows 11, the Golden Gate as macOS — the owner, 26.10
                 "title_buttons": GoldenGate.on ? "left" : "right",
-                "green": GoldenGate.on ? "fullscreen" : "maximize",
-                // Settings → Halo → «Windows and the Halo»: only snapped and maximized ones keep
-                // clear of it (it reserves nothing itself then)
-                "top_inset": Config.halo.enabled && Config.halo.windows === "maximized" ? Halo.strip : 0
+                // Golden Gate: Settings → Windows → «The green light» (fullscreen as on a Mac, or maximize)
+                "green": GoldenGate.on && Config.mac.greenButton !== "maximize" ? "fullscreen" : "maximize",
+                // Settings → Halo → «Windows and the Halo» → around it (it reserves nothing itself
+                // then): windows with niri's title bar go up to the top, the bar split around the
+                // Halo; the others, and snapped ones whose buttons would be under it, keep clear
+                // of it — on its screens only
+                "top_inset": aroundHalo ? Halo.strip : 0,
+                "notch": aroundHalo ? Halo.notch : 0,
+                "notch_outputs": (Config.halo.screens || []).join(","),
+                // Settings → Windows → «Window buttons» (GTK's follow, gtk-live.py)
+                "button_look": Config.windows.buttonLook === "keys" ? "keys" : "glyphs"
             });
     }
-    onFloatAllChanged: applyStacking()
-    readonly property var _stackingLook: [GoldenGate.on, Config.halo.windows, Config.halo.enabled, Halo.strip]
+    readonly property bool aroundHalo: Config.halo.enabled && Config.halo.windows === "maximized"
+    onFloatAllChanged: {
+        applyStacking();
+        memoryDaemon.tell();
+    }
+    readonly property var _stackingLook: [GoldenGate.on, Config.mac.greenButton, Config.halo.windows, Config.halo.enabled, Halo.strip, Halo.notch, String(Config.halo.screens), Config.windows.buttonLook]
     on_StackingLookChanged: applyStacking()
     Connections {
         target: Theme
@@ -360,6 +419,7 @@ Singleton {
             root.applyThrow();
             root.applyClipboardKeep();
             root.applyKeepOnCopy();
+            root.applyDeskThrow();
             root.applyStacking();
         }
     }
