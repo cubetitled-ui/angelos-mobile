@@ -18,7 +18,7 @@ Singleton {
     property bool shaking: false
     // the arrow picture: {png, nominal, width, height, xhot, yhot}
     property var image: null
-    readonly property bool wanted: Config.ready && Config.cursor.shake && (!Shell.dev || Quickshell.env("ANGELOS_DEV_SHAKE") === "1")
+    readonly property bool wanted: Config.ready && !Shell.mobile && Config.cursor.shake && (!Shell.dev || Quickshell.env("ANGELOS_DEV_SHAKE") === "1")
     readonly property real zoom: Math.max(1.5, Math.min(8, Config.cursor.shakeScale || 4))
     // angel-niri draws the arrow bigger itself (set-cursor-zoom): the pointer keeps working over
     // every window while it is big, as on macOS — no overlay, nothing handed on. Stock niri

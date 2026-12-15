@@ -476,8 +476,8 @@ Singleton {
     // reports them from the mice and keyboards; it runs only while one is on.
     // Which buttons click: y2k.clickButtons; the right one has its own sound when
     // "clickRight" is on; y2k.clickRelease: a softer tick on release.
-    readonly property bool clicksWanted: Config.ready && !Shell.dev && (enabled("click") || enabled("clickRight"))
-    readonly property bool keysWanted: Config.ready && !Shell.dev && enabled("key")
+    readonly property bool clicksWanted: Config.ready && !Shell.mobile && !Shell.dev && (enabled("click") || enabled("clickRight"))
+    readonly property bool keysWanted: Config.ready && !Shell.mobile && !Shell.dev && enabled("key")
     readonly property var watchArgs: (clicksWanted ? ["--mouse"] : []).concat(keysWanted ? ["--keys"] : [])
     property string clickStatus: ""          // "" | noperm
     // a window with sounds of its own for every press (the P5 settings) hushes the desk's click
@@ -539,7 +539,7 @@ Singleton {
 
     // ---- USB devices plugged in / out (scripts/usb-watch.py reads udev, no root);
     // runs only while one of the two sounds is on
-    readonly property bool usbWanted: Config.ready && !Shell.dev && (enabled("usbIn") || enabled("usbOut"))
+    readonly property bool usbWanted: Config.ready && !Shell.mobile && !Shell.dev && (enabled("usbIn") || enabled("usbOut"))
     Process {
         id: usb
         running: root.usbWanted

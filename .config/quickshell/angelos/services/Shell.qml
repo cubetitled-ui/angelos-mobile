@@ -424,7 +424,7 @@ Singleton {
                     area += len * (xs[i + 1] - xs[i]);
                 }
             }
-            res[s.name] = area >= 0.95 * total;
+            res[s.name] = area >= (mobile ? 0.80 : 0.95) * total;
         }
         return res;
     }

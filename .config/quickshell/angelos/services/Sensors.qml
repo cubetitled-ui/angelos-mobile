@@ -22,7 +22,7 @@ import qs.config
 Singleton {
     id: root
 
-    readonly property bool wanted: Config.ready && !!Config.halo.enabled && (Config.halo.privacyDot !== false || Config.halo.calls !== false) && !Shell.dev
+    readonly property bool wanted: Config.ready && !Shell.mobile && !!Config.halo.enabled && (Config.halo.privacyDot !== false || Config.halo.calls !== false) && !Shell.dev
 
     // the programs' streams (which way each goes: its media.class, read below)
     readonly property var captures: Pipewire.nodes.values.filter(n => n.isStream)

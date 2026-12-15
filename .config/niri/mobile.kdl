@@ -47,6 +47,12 @@ debug {
     nested-show-host-cursor
 }
 
+blur {
+    passes 2
+    offset 2.5
+    noise 0.0
+}
+
 binds {
     Mod+Return { spawn "kitty"; }
     Mod+T { spawn "kitty"; }

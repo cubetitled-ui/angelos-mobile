@@ -60,7 +60,7 @@ Scope {
     Linger {
         id: startKeep
         when: Shell.startScreen !== ""
-        ms: 40000
+        ms: Shell.mobile ? 2500 : 40000
     }
     LazyLoader {
         active: startKeep.alive
