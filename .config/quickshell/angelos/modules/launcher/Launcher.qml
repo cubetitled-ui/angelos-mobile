@@ -67,11 +67,15 @@ PanelWindow {
     function askPassword(id) {
         unlockFor = id;
         secret.text = "";
+        if (dialog.mobile && "mobileTextInput" in Shell)
+            Shell.mobileTextInput = secret;
         Qt.callLater(() => secret.focusField());
     }
     function leavePassword() {
         unlockFor = "";
         secret.text = "";
+        if (dialog.mobile && "mobileTextInput" in Shell)
+            Shell.mobileTextInput = field;
         field.focusField();
     }
     Connections {
@@ -267,8 +271,12 @@ PanelWindow {
     // built when it opens (shell.qml: LazyLoader), so the first showing is the creation itself
     Component.onCompleted: if (visible)
         opened()
-    onVisibleChanged: if (visible)
-        opened()
+    onVisibleChanged: {
+        if (visible)
+            opened();
+        else if ("mobileTextInput" in Shell && (Shell.mobileTextInput === field || Shell.mobileTextInput === secret))
+            Shell.mobileTextInput = null;
+    }
     function opened() {
         focusCheck.restart();
         query = Shell.launcherPrefill;
@@ -277,6 +285,8 @@ PanelWindow {
         current = 0;
         unlockFor = "";
         secret.text = "";
+        if (dialog.mobile && "mobileTextInput" in Shell)
+            Shell.mobileTextInput = field;
         field.focusField();
         pop.restart();
     }
@@ -328,11 +338,15 @@ PanelWindow {
     // ---- the panel: a ribbon, the big field, results and details, the key hints ----
     Item {
         id: dialog
-        width: Math.min(Theme.u * 320, win.width - Theme.u * 20)
-        height: Math.min(Theme.u * Math.round(236 + (Theme.fs - 1) * 68), win.height - Theme.u * 20)
+        readonly property bool mobile: Boolean(Shell.mobile) || win.width <= 600
+        readonly property real kbdH: Boolean(Shell.mobileKeyboardOpen) ? (("mobileKeyboardHeight" in Shell && Shell.mobileKeyboardHeight > 0) ? Shell.mobileKeyboardHeight : Math.round(win.height * 0.32)) : 0
+        readonly property real topSafe: mobile ? 36 : Theme.u * 10
+        readonly property real bottomSafe: mobile ? Math.max(56, kbdH + 8) : Theme.u * 10
+        width: mobile ? Math.min(win.width - Theme.u * 6, 464) : Math.min(Theme.u * 320, win.width - Theme.u * 20)
+        height: mobile ? Math.max(200, win.height - topSafe - bottomSafe) : Math.min(Theme.u * Math.round(236 + (Theme.fs - 1) * 68), win.height - Theme.u * 20)
         x: Math.round((win.width - width) / 2)
         // a little above the middle, like a search box
-        y: Math.round(Math.max(Theme.u * 10, win.height * 0.42 - height / 2)) + dropY
+        y: Math.round(mobile ? topSafe : Math.max(Theme.u * 10, win.height * 0.42 - height / 2)) + dropY
         property real dropY: 0
         opacity: 1
 
@@ -413,9 +427,17 @@ PanelWindow {
             x: Theme.u * 8
             y: ribbon.y + ribbon.height + Theme.u * 6
             width: parent.width - Theme.u * 16
-            height: Math.max(Theme.u * 22, input.implicitHeight + Theme.u * 6)
+            height: Math.max(dialog.mobile ? 44 : Theme.u * 22, input.implicitHeight + Theme.u * 6)
             property alias text: input.text
+            property alias input: input
+            signal edited
+            signal accepted
             signal keyPressed(var event)
+            onEdited: {
+                win.query = text;
+                win.current = 0;
+            }
+            onAccepted: win.accept()
             function focusField() {
                 input.forceActiveFocus();
             }
@@ -448,6 +470,8 @@ PanelWindow {
                 font.pixelSize: Theme.sizeBig
                 renderType: Text.NativeRendering
                 selectByMouse: true
+                onActiveFocusChanged: if (activeFocus && "mobileTextInput" in Shell)
+                    Shell.mobileTextInput = field
                 onTextEdited: {
                     win.query = text;
                     win.current = 0;
@@ -477,6 +501,19 @@ PanelWindow {
                     }
                 }
             }
+            MouseArea {
+                anchors.left: parent.left
+                anchors.right: kbdBtn.visible ? kbdBtn.left : parent.right
+                anchors.top: parent.top
+                anchors.bottom: parent.bottom
+                z: 10
+                cursorShape: Qt.IBeamCursor
+                onPressed: m => {
+                    if ("mobileTextInput" in Shell)
+                        Shell.mobileTextInput = field;
+                    m.accepted = false;
+                }
+            }
             PxText {
                 anchors.fill: input
                 visible: input.text === "" && !input.inputMethodComposing
@@ -490,8 +527,8 @@ PanelWindow {
             // the mode, and how many results
             Rectangle {
                 id: chip
-                anchors.right: parent.right
-                anchors.rightMargin: Theme.u * 5
+                anchors.right: kbdBtn.visible ? kbdBtn.left : parent.right
+                anchors.rightMargin: kbdBtn.visible ? Theme.u * 3 : Theme.u * 5
                 anchors.verticalCenter: parent.verticalCenter
                 width: chipText.implicitWidth + Theme.u * 8
                 height: Theme.u * 11
@@ -506,6 +543,25 @@ PanelWindow {
                     color: Theme.text
                 }
             }
+            PxButton {
+                id: kbdBtn
+                visible: Boolean(Shell.mobile)
+                anchors.right: parent.right
+                anchors.rightMargin: Theme.u * 2
+                anchors.verticalCenter: parent.verticalCenter
+                width: Math.max(38, height)
+                height: Math.max(36, parent.height - Theme.u * 4)
+                compact: true
+                icon: "keyboard"
+                checked: Boolean(Shell.mobileKeyboardOpen)
+                onClicked: {
+                    if ("mobileTextInput" in Shell)
+                        Shell.mobileTextInput = field;
+                    field.focusField();
+                    if ("mobileKeyboardOpen" in Shell)
+                        Shell.mobileKeyboardOpen = !Shell.mobileKeyboardOpen;
+                }
+            }
         }
 
         // results on the left, the picked one's details on the right
@@ -514,9 +570,9 @@ PanelWindow {
             x: Theme.u * 8
             y: field.y + field.height + Theme.u * 6
             width: parent.width - Theme.u * 16
-            height: hints.y - y - Theme.u * 5
-            readonly property bool split: width > Theme.u * 220
-            readonly property int rowHeight: Math.max(Theme.u * 17, (Theme.sizeBody + Theme.u) * (split ? 1 : 2))
+            height: dialog.mobile ? dialog.height - y - Theme.u * 6 : hints.y - y - Theme.u * 5
+            readonly property bool split: !dialog.mobile && width > Theme.u * 220
+            readonly property int rowHeight: Math.max(dialog.mobile ? 48 : Theme.u * 17, (Theme.sizeBody + Theme.u) * (split ? 1 : 2))
             // the master password's pane stands here meanwhile
             visible: win.unlockFor === ""
 
@@ -658,7 +714,7 @@ PanelWindow {
                             hoverEnabled: true
                             cursorShape: Qt.PointingHandCursor
                             onClicked: {
-                                if (win.current === item.index)
+                                if (dialog.mobile || win.current === item.index)
                                     win.activate(item.modelData);
                                 else
                                     win.current = item.index;
@@ -845,7 +901,7 @@ PanelWindow {
             }
             Column {
                 anchors.centerIn: parent
-                width: Math.min(parent.width - Theme.u * 30, Theme.u * 170)
+                width: Math.min(parent.width - (dialog.mobile ? Theme.u * 10 : Theme.u * 30), Theme.u * 170)
                 spacing: Theme.u * 5
                 PxIcon {
                     anchors.horizontalCenter: parent.horizontalCenter
@@ -873,6 +929,16 @@ PanelWindow {
                     keepFocus: true
                     icon: "lock"
                     placeholder: unlockPane.pin ? I18n.t("PIN… (Enter — открыть)", "PIN… (Enter unlocks)") : I18n.t("пароль… (Enter — открыть)", "password… (Enter unlocks)")
+                    MouseArea {
+                        anchors.fill: parent
+                        z: 10
+                        cursorShape: Qt.IBeamCursor
+                        onPressed: m => {
+                            if ("mobileTextInput" in Shell)
+                                Shell.mobileTextInput = secret;
+                            m.accepted = false;
+                        }
+                    }
                     onAccepted: {
                         if (text !== "" && !Vault.busy)
                             Vault.unlock(win.unlockFor, text);
@@ -899,6 +965,7 @@ PanelWindow {
         // Navigation and search shortcuts get their own lines. Each can wrap on a narrow screen.
         Column {
             id: hints
+            visible: !dialog.mobile
             x: Theme.u * 8
             y: parent.height - height - Theme.u * 6
             width: parent.width - Theme.u * 16

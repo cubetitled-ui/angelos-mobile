@@ -29,8 +29,9 @@ Item {
     required property date now
     property bool preview: false
 
+    readonly property bool mobile: Boolean(Shell.mobile) || width <= 600
     readonly property bool reactions: Config.lock.reactions
-    readonly property real boxScale: Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
+    readonly property real boxScale: mobile ? 1 : Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
     readonly property point fxOrigin: Qt.point(0.5, (gate.y + gate.height * 0.55) / Math.max(1, height))
     property bool awake: false
     readonly property string user: Quickshell.env("USER") || "angel"
@@ -187,7 +188,7 @@ Item {
         id: gate
         cell: Math.max(Theme.u * 2, Math.floor(Math.min(root.height * 0.52 / rows, root.width * 0.5 / cols)))
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(root.height * 0.29)
+        y: Math.round(root.height * (root.mobile ? 0.24 : 0.29))
         heart: Theme.accent
     }
     LockAngel {
@@ -258,13 +259,13 @@ Item {
     }
     Column {
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.max(Theme.u * 8, gate.y - height - Theme.u * 10)
+        y: Math.max(Theme.u * 8, gate.y - height - Theme.u * (root.mobile ? 4 : 10))
         spacing: Theme.u * 2
         PxText {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(root.now, "HH") + (root.now.getSeconds() % 2 || !root.reactions ? ":" : " ") + Qt.formatTime(root.now, "mm")
             font.family: Theme.fontTitle
-            font.pixelSize: Theme.fontPx(72, Theme.fontTitle)
+            font.pixelSize: root.mobile ? Theme.fontPx(54, Theme.fontTitle) : Theme.fontPx(72, Theme.fontTitle)
             color: "#ffffff"
             style: Text.Outline
             styleColor: root.outline
@@ -672,7 +673,7 @@ Item {
         visible: root.primary && !root.awake && !root.lockScope.unlocking
         anchors.horizontalCenter: parent.horizontalCenter
         y: Math.round(Math.min(root.height - height - Theme.u * 24, gate.y + gate.height + Theme.u * 10))
-        width: ribbonText.implicitWidth + Theme.u * 60
+        width: Math.min(ribbonText.implicitWidth + Theme.u * 60, root.width - Theme.u * 12)
         height: ribbonText.implicitHeight + Theme.u * 10
         opacity: Math.floor(root.time * 1.6) % 3 === 2 ? 0.55 : 1
         Rectangle {
@@ -698,10 +699,20 @@ Item {
         PxText {
             id: ribbonText
             anchors.centerIn: parent
-            text: I18n.t("НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ✦", "PRESS ANY KEY ✦")
+            text: root.mobile ? I18n.t("НАЖМИТЕ ДЛЯ ВХОДА ✦", "TAP OR SWIPE UP ✦") : I18n.t("НАЖМИТЕ ЛЮБУЮ КЛАВИШУ ✦", "PRESS ANY KEY ✦")
             kind: "title"
             color: root.ink
             font.bold: true
+        }
+        MouseArea {
+            anchors.fill: parent
+            cursorShape: Qt.PointingHandCursor
+            onClicked: {
+                root.awake = true;
+                doze.restart();
+                angel.poke();
+                field.focusField();
+            }
         }
     }
 
@@ -711,7 +722,7 @@ Item {
         // stays visible while hidden: the field inside keeps the keys
         visible: root.primary
         anchors.horizontalCenter: parent.horizontalCenter
-        y: Math.round(gate.y + gate.height * 0.42 - height / 2) + (root.awake ? 0 : Theme.u * 24)
+        y: (root.mobile ? Math.round(Math.max(Theme.u * 30, Math.min(gate.y + gate.height * 0.26 - height / 2, root.height - height - keypad.height - Theme.u * 20))) : Math.round(gate.y + gate.height * 0.42 - height / 2)) + (root.awake ? 0 : Theme.u * 24)
         width: card.width * root.boxScale
         height: card.height * root.boxScale
         opacity: root.awake && !root.lockScope.unlocking ? 1 : 0
@@ -739,7 +750,7 @@ Item {
             scale: root.boxScale
             layer.enabled: root.boxScale !== 1
             layer.smooth: false
-            width: Theme.u * 190
+            width: root.mobile ? Math.min(Theme.u * 190, root.width - Theme.u * 10) : Theme.u * 190
             height: cardCol.implicitHeight + Theme.u * 24
 
             HeavenPlate {
@@ -945,6 +956,37 @@ Item {
         }
     }
 
+    LockKeypad {
+        id: keypad
+        visible: root.mobile && root.primary && root.awake && !root.lockScope.unlocking
+        anchors.horizontalCenter: parent.horizontalCenter
+        y: cardHolder.y + cardHolder.height + Theme.u * 5
+        heaven: true
+        dark: root.dark
+        maxWidth: Math.min(300, root.width - Theme.u * 16)
+        busy: root.lockScope.busy
+        onDigit: d => {
+            doze.restart();
+            field.focusField();
+            field.feed(d, 0);
+        }
+        onBackspace: {
+            doze.restart();
+            field.focusField();
+            field.feed("", Qt.Key_Backspace);
+        }
+        onClearAll: {
+            doze.restart();
+            field.focusField();
+            field.clear();
+        }
+        onSubmit: {
+            doze.restart();
+            field.focusField();
+            root.lockScope.submit(field.text);
+        }
+    }
+
     // ---- the prayer: a falling star, its rarity, the gate opens ----
     property int stars: 0
     property real wishT: 0
@@ -1120,6 +1162,20 @@ Item {
     MouseArea {
         anchors.fill: parent
         z: -1
+        property real pressY: -1
+        onPressed: m => {
+            pressY = m.y;
+        }
+        onReleased: m => {
+            if (pressY >= 0 && pressY - m.y > 24) {
+                root.lockScope.hurry();
+                root.awake = true;
+                doze.restart();
+                angel.poke();
+                field.focusField();
+            }
+            pressY = -1;
+        }
         onClicked: {
             root.lockScope.hurry();
             root.awake = true;

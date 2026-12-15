@@ -137,6 +137,7 @@ Singleton {
     signal configLoaded(bool failed)
     signal windowClosed(int id)
     signal windowOpened(int id)
+    signal mobileNav(string action)
 
     function shortLayout(name) {
         if (!name)
@@ -267,6 +268,28 @@ Singleton {
     }
     function toggleOverview() {
         action("ToggleOverview", {});
+    }
+    function mobileHome() {
+        action("MobileHome", {});
+    }
+    function mobileBackWindow() {
+        action("MobileBackWindow", {});
+    }
+    function mobileOverview() {
+        action("MobileOverview", {});
+    }
+    function sendKey(keysym, pressed) {
+        const a = {
+            "keysym": keysym
+        };
+        if (pressed !== undefined && pressed !== null)
+            a.pressed = !!pressed;
+        action("SendKey", a);
+    }
+    function typeText(text) {
+        action("TypeText", {
+            "text": text
+        });
     }
 
     // angel-niri: where the pointer is ({output, x, y} in the output, or null); stock niri
@@ -622,6 +645,10 @@ Singleton {
             break;
         case "ConfigLoaded":
             configLoaded(!!d.failed);
+            break;
+        case "MobileNav":
+            if (ready)
+                mobileNav(typeof d === "string" ? d : ((d && d.action) || ""));
             break;
         }
     }

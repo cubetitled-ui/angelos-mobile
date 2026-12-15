@@ -21,10 +21,11 @@ Item {
 
     readonly property var ws: Niri.activeWorkspace(screenName)
     readonly property string wall: Wallpapers.resolve(screenName, ws ? ws.idx : 1)
+    readonly property bool mobile: Boolean(Shell.mobile) || width <= 600
     readonly property bool reactions: Config.lock.reactions
     readonly property int lockedFor: Math.max(0, Math.floor((now.getTime() - lockScope.lockedAt) / 1000))
     readonly property string clockText: Qt.formatTime(now, "HH") + (now.getSeconds() % 2 || !reactions ? ":" : " ") + Qt.formatTime(now, "mm")
-    readonly property real boxScale: Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
+    readonly property real boxScale: mobile ? 1 : Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
     readonly property int lives: Math.max(0, 3 - lockScope.fails)
     property real loading: 0
     readonly property point fxOrigin: {
@@ -151,7 +152,7 @@ Item {
         visible: root.primary
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.bottom: parent.bottom
-        anchors.bottomMargin: Math.round(parent.height * 0.1)
+        anchors.bottomMargin: root.mobile ? (keypad.height + Theme.u * 14) : Math.round(parent.height * 0.1)
         width: card.width * root.boxScale
         height: card.height * root.boxScale
         property real shakeX: 0
@@ -167,7 +168,7 @@ Item {
             scale: root.boxScale
             layer.enabled: root.boxScale !== 1
             layer.smooth: false
-            width: Theme.u * 230
+            width: root.mobile ? Math.min(Theme.u * 230, root.width - Theme.u * 8) : Theme.u * 230
             height: slot.implicitHeight + Theme.u * 16
             color: Theme.face
             edgeColor: Theme.edge
@@ -356,7 +357,7 @@ Item {
     }
     // the buttons' hint under the card, like a console's
     PxText {
-        visible: root.primary
+        visible: root.primary && !root.mobile
         anchors.horizontalCenter: parent.horizontalCenter
         anchors.top: boxHolder.bottom
         anchors.topMargin: Theme.u * 6
@@ -364,6 +365,32 @@ Item {
         color: "#ffffff"
         style: Text.Outline
         styleColor: Theme.edge
+    }
+
+    LockKeypad {
+        id: keypad
+        visible: root.mobile && root.primary && root.loading <= 0 && !root.lockScope.unlocking
+        anchors.horizontalCenter: parent.horizontalCenter
+        anchors.top: boxHolder.bottom
+        anchors.topMargin: Theme.u * 5
+        maxWidth: Math.min(300, root.width - Theme.u * 16)
+        busy: root.lockScope.busy
+        onDigit: d => {
+            field.focusField();
+            field.feed(d, 0);
+        }
+        onBackspace: {
+            field.focusField();
+            field.feed("", Qt.Key_Backspace);
+        }
+        onClearAll: {
+            field.focusField();
+            field.clear();
+        }
+        onSubmit: {
+            field.focusField();
+            root.lockScope.submit(field.text);
+        }
     }
 
     SequentialAnimation {
@@ -400,6 +427,16 @@ Item {
     MouseArea {
         anchors.fill: parent
         acceptedButtons: Qt.LeftButton
+        property real pressY: -1
+        onPressed: m => {
+            pressY = m.y;
+            field.focusField();
+        }
+        onReleased: m => {
+            if (pressY >= 0 && pressY - m.y > 24)
+                field.focusField();
+            pressY = -1;
+        }
         onClicked: {
             root.lockScope.hurry();
             field.focusField();

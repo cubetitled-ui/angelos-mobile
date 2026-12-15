@@ -18,9 +18,9 @@ FloatingWindow {
     title: Shell.appTitle + " · " + I18n.t("Настройки", "Settings") + (nav === Shell || !view.currentPage ? "" : " — " + view.currentPage.label)
     visible: nav.settingsOpen
     color: "transparent"
-    implicitWidth: 1180
-    implicitHeight: 780
-    minimumSize: Qt.size(720, 480)
+    implicitWidth: Boolean(Shell.mobile) ? 480 : 1180
+    implicitHeight: Boolean(Shell.mobile) ? 774 : 780
+    minimumSize: Boolean(Shell.mobile) ? Qt.size(360, 480) : Qt.size(720, 480)
     onClosed: nav.settingsOpen = false
     onVisibleChanged: if (!visible)
         nav.settingsOpen = false

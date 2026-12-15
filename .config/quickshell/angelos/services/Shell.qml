@@ -31,6 +31,7 @@ Singleton {
     onSetupLockedChanged: if (setupLocked) {
         settingsAfterSetup = settingsOpen && !setupFirstRun;
         closeTransient("");
+        mobileKeyboardOpen = false;
         settingsOpen = false;
         settingsMore.clear();
     } else if (settingsAfterSetup) {
@@ -96,6 +97,13 @@ Singleton {
     readonly property string appTitle: dev ? "angelOS [dev]" : "angelOS"
     // demo/recording mode: popups open from IPC without an input grab
     readonly property bool demo: Quickshell.env("ANGELOS_DEMO") === "1"
+    // mobile phone adaptation (480x854 or ANGELOS_MOBILE=1)
+    readonly property bool mobile: Quickshell.env("ANGELOS_MOBILE") === "1" || (screens.length > 0 && screens[0].width <= 600)
+    property bool mobileShadeOpen: false
+    property bool mobileKeyboardOpen: false
+    property real mobileKeyboardHeight: 0
+    property bool mobileOverviewOpen: false
+    property var mobileTextInput: null
     property var desktopMenus: ({})   // screen name -> DesktopMenu
     property string launcherText: ""
     // plays the workspace heart animation on the bars without switching (settings preview, `angelos heartDemo`)
@@ -127,8 +135,92 @@ Singleton {
             clipboardOpen = false;
         if (keep !== "session")
             sessionOpen = false;
+        if (keep !== "shade")
+            mobileShadeOpen = false;
+        if (keep !== "overview")
+            mobileOverviewOpen = false;
         // anything else opening drops the question (no dialog under another, no yes left waiting)
         sessionConfirm = "";
+    }
+
+    function mobileBack() {
+        if (mobileKeyboardOpen) {
+            mobileKeyboardOpen = false;
+            return;
+        }
+        if (mobileShadeOpen) {
+            mobileShadeOpen = false;
+            return;
+        }
+        if (launcherOpen || clipboardOpen || sessionOpen || startScreen !== "" || PopupManager.active) {
+            closeTransient("");
+            return;
+        }
+        if (mobileOverviewOpen || Niri.overviewOpen) {
+            mobileOverviewOpen = false;
+            if (Niri.overviewOpen)
+                Niri.toggleOverview();
+            return;
+        }
+        if (settingsOpen) {
+            settingsOpen = false;
+            return;
+        }
+        if (locked || setupLocked)
+            return;
+        Niri.mobileBackWindow();
+    }
+
+    function mobileHome() {
+        mobileKeyboardOpen = false;
+        mobileShadeOpen = false;
+        closeTransient("");
+        settingsOpen = false;
+        mobileOverviewOpen = false;
+        if (locked || setupLocked)
+            return;
+        if (Niri.overviewOpen)
+            Niri.toggleOverview();
+        Niri.mobileHome();
+    }
+
+    function mobileOverview() {
+        mobileKeyboardOpen = false;
+        mobileShadeOpen = false;
+        closeTransient("");
+        if (locked || setupLocked)
+            return;
+        if (Niri.overviewOpen) {
+            mobileOverviewOpen = false;
+            Niri.toggleOverview();
+            return;
+        }
+        mobileOverviewOpen = !mobileOverviewOpen;
+    }
+
+    Connections {
+        target: Niri
+        function onOverviewOpenChanged() {
+            if (Niri.overviewOpen) {
+                root.mobileKeyboardOpen = false;
+                root.mobileShadeOpen = false;
+                root.mobileOverviewOpen = false;
+                root.closeTransient("");
+            }
+        }
+        function onMobileNav(action) {
+            if (action === "home")
+                root.mobileHome();
+            else if (action === "back")
+                root.mobileBack();
+            else if (action === "overview")
+                root.mobileOverview();
+            else if (action === "shade" && !root.locked && !root.setupLocked) {
+                root.mobileKeyboardOpen = false;
+                root.mobileOverviewOpen = false;
+                root.mobileShadeOpen = !root.mobileShadeOpen;
+            }
+        }
     }
     onLauncherOpenChanged: {
         if (launcherOpen && setupLocked)
@@ -613,8 +705,12 @@ Singleton {
         }
         sessionNow(id);
     }
-    onLockedChanged: if (locked)
-        sessionConfirm = ""
+    onLockedChanged: if (locked) {
+        sessionConfirm = "";
+        mobileShadeOpen = false;
+        mobileKeyboardOpen = false;
+        mobileOverviewOpen = false;
+    }
     property Timer bye: Timer {
         property string action
         interval: 1300

@@ -29,8 +29,9 @@ Item {
         const h = now.getHours();
         return h < 5 ? I18n.t("доброй ночи", "good night") : h < 12 ? I18n.t("доброе утро", "good morning") : h < 18 ? I18n.t("добрый день", "good afternoon") : I18n.t("добрый вечер", "good evening");
     }
+    readonly property bool mobile: Boolean(Shell.mobile) || width <= 600
     // the login window's size: ×1…×2 of the shell, kept to whole screen pixels per art pixel
-    readonly property real boxScale: Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
+    readonly property real boxScale: mobile ? 1 : Math.max(1, Math.round(Theme.u * (Config.lock.size || 1)) / Theme.u)
     // where the unlock's heart grows from (0..1 of the screen)
     readonly property point fxOrigin: {
         if (!primary || !boxHolder.visible || width <= 0)
@@ -154,7 +155,7 @@ Item {
     Column {
         id: center
         anchors.centerIn: parent
-        spacing: Theme.u * 10
+        spacing: root.mobile ? Theme.u * 4 : Theme.u * 10
 
         AngelLogo {
             visible: Config.lock.logo
@@ -168,7 +169,7 @@ Item {
             anchors.horizontalCenter: parent.horizontalCenter
             text: Qt.formatTime(root.now, "HH") + (root.now.getSeconds() % 2 || !root.reactions ? ":" : " ") + Qt.formatTime(root.now, "mm")
             font.family: Theme.fontTitle
-            font.pixelSize: Theme.fontPx(72, Theme.fontTitle)
+            font.pixelSize: root.mobile ? Theme.fontPx(54, Theme.fontTitle) : Theme.fontPx(72, Theme.fontTitle)
             color: "#ffffff"
             style: Text.Outline
             styleColor: Theme.edge
@@ -205,7 +206,7 @@ Item {
                 // drawn at the shell's size and blown up pixel for pixel: no blur
                 layer.enabled: root.boxScale !== 1
                 layer.smooth: false
-                width: Theme.u * 170
+                width: root.mobile ? Math.min(Theme.u * 170, root.width - Theme.u * 12) : Theme.u * 170
                 height: titleHeight + form.implicitHeight + Theme.pad * 2 + Theme.u * 8
                 title: I18n.exe(I18n.t("вход", "login")) + (root.preview ? I18n.t(" · предпросмотр", " · preview") : "")
                 icon: "lock"
@@ -413,6 +414,30 @@ Item {
                 }
             }
         }
+
+        LockKeypad {
+            id: keypad
+            visible: root.mobile && root.primary && !root.lockScope.unlocking
+            anchors.horizontalCenter: parent.horizontalCenter
+            maxWidth: Math.min(300, root.width - Theme.u * 16)
+            busy: root.lockScope.busy
+            onDigit: d => {
+                field.focusField();
+                field.feed(d, 0);
+            }
+            onBackspace: {
+                field.focusField();
+                field.feed("", Qt.Key_Backspace);
+            }
+            onClearAll: {
+                field.focusField();
+                field.clear();
+            }
+            onSubmit: {
+                field.focusField();
+                root.lockScope.submit(field.text);
+            }
+        }
     }
     SequentialAnimation {
         id: shakeAnim
@@ -457,13 +482,15 @@ Item {
     Row {
         anchors.bottom: parent.bottom
         anchors.horizontalCenter: parent.horizontalCenter
-        anchors.bottomMargin: Theme.u * 20
+        anchors.bottomMargin: root.mobile ? Theme.u * 6 : Theme.u * 20
         spacing: Theme.u * 6
         visible: root.primary && Lyrics.title !== ""
         PxIcon {
             name: "music"
         }
         PxText {
+            width: Math.min(implicitWidth, root.width - Theme.u * 28)
+            elide: Text.ElideRight
             text: Lyrics.title + (Lyrics.artist ? " — " + Lyrics.artist : "")
             color: "#ffffff"
             style: Text.Outline
@@ -690,11 +717,21 @@ Item {
         }
     }
 
-    // the chat notices the mouse; a click puts the keys back into the field
+    // the chat notices the mouse; a click or upward swipe puts the keys back into the field
     MouseArea {
         anchors.fill: parent
         hoverEnabled: true
         acceptedButtons: Qt.LeftButton
+        property real pressY: -1
+        onPressed: m => {
+            pressY = m.y;
+            field.focusField();
+        }
+        onReleased: m => {
+            if (pressY >= 0 && pressY - m.y > 24)
+                field.focusField();
+            pressY = -1;
+        }
         onPositionChanged: if (stream.item) {
             stream.item.mouseMoved();
             if (stream.item.camAngel)

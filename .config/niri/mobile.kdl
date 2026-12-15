@@ -1,0 +1,53 @@
+// angelOS Mobile — Niri config for 480x854 phone portrait / virtual screen
+
+prefer-no-csd
+
+input {
+    keyboard {
+        xkb {
+            layout "us,ru"
+            options "grp:win_space_toggle"
+        }
+    }
+    touch {
+        mobile-edge-gestures true
+    }
+}
+
+layout {
+    gaps 4
+    center-focused-column "never"
+    default-column-width { proportion 1.0; }
+    focus-ring {
+        width 2
+        active-color "#9881b3"
+        inactive-color "#181822"
+    }
+    border {
+        off
+    }
+}
+
+layer-rule {
+    match namespace="^angelos-wallpaper$"
+    place-within-backdrop true
+}
+
+window-rule {
+    geometry-corner-radius 4
+    clip-to-geometry true
+}
+
+debug {
+    nested-show-host-cursor
+}
+
+binds {
+    Mod+Return { spawn "foot"; }
+    Mod+T { spawn "foot"; }
+    Mod+Q { close-window; }
+    Mod+O { mobile-overview; }
+    Mod+H { mobile-home; }
+    Mod+B { mobile-back; }
+    Mod+Shift+E { quit; }
+}

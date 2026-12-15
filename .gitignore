@@ -49,3 +49,4 @@ Pictures/Screenshots/
 
 # graphify code-map cache (holds the owner home path)
 graphify-out/
+.mobile-sim/

@@ -190,6 +190,9 @@ Item {
         text: root.verdict ? root.verdictWord : ""
     }
 
+    readonly property bool transitionActive: root.progress < 1 || anim.running
+    readonly property bool staticImgVisible: !transitionActive && !(live.visible || sceneWall.covers)
+
     Image {
         id: fromImg
         property string path
@@ -207,44 +210,21 @@ Item {
         onStatusChanged: if (status === Image.Error)
             Wallpapers.fit(path)
     }
-    Image {
-        id: toImg
-        property string path
-        // a layered scene's still: its neutral frame, cut to the scene's view and drawn pixel
-        // for pixel as SceneWall draws it, so the scene takes over without a jump
-        readonly property var sceneRect: root.sceneView(path)
-        anchors.fill: parent
-        fillMode: Image.PreserveAspectCrop
-        sourceSize: sceneRect ? undefined : Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
-        sourceClipRect: sceneRect || Qt.rect(0, 0, 0, 0)
-        asynchronous: true
-        cache: true
-        smooth: !sceneRect
-        visible: false
-        onStatusChanged: {
-            if (status === Image.Error)
-                Wallpapers.fit(path);
-            else if (status === Image.Ready && root.waitingForLoad) {
-                root.waitingForLoad = false;
-                anim.start();
-            }
-        }
-    }
 
     ShaderEffectSource {
         id: fromSrc
         textureSize: Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
         sourceItem: fromImg
         hideSource: true
-        live: root.progress < 1
+        live: root.transitionActive
         visible: false
     }
     ShaderEffectSource {
         id: toSrc
         textureSize: Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
         sourceItem: toImg
-        hideSource: true
-        live: true
+        hideSource: !root.staticImgVisible
+        live: root.transitionActive || live.visible
         visible: false
     }
 
@@ -273,12 +253,39 @@ Item {
             fragmentShader: Qt.resolvedUrl("../../shaders/hell_backdrop.frag.qsb")
         }
 
-        // the transition, and at rest the still picture (p >= 1 draws just toTex) whenever
-        // LiveWall doesn't cover it: live off, hell, no mask yet, nothing alive in the picture
-        // (#98, #100). Off only under a drawn LiveWall: no second full-screen pass under it
+        // Static wallpaper drawn directly at rest (no full-screen transition shader or live FBO, #183)
+        Image {
+            id: toImg
+            property string path
+            // a layered scene's still: its neutral frame, cut to the scene's view and drawn pixel
+            // for pixel as SceneWall draws it, so the scene takes over without a jump
+            readonly property var sceneRect: root.sceneView(path)
+            anchors.fill: parent
+            fillMode: Image.PreserveAspectCrop
+            sourceSize: sceneRect ? undefined : Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
+            sourceClipRect: sceneRect || Qt.rect(0, 0, 0, 0)
+            asynchronous: true
+            cache: true
+            smooth: !sceneRect
+            visible: root.staticImgVisible
+            onStatusChanged: {
+                if (status === Image.Error)
+                    Wallpapers.fit(path);
+                else if (status === Image.Ready) {
+                    if (live.visible)
+                        toSrc.scheduleUpdate();
+                    if (root.waitingForLoad) {
+                        root.waitingForLoad = false;
+                        anim.start();
+                    }
+                }
+            }
+        }
+
+        // the transition shader: active only while a transition runs (#183)
         ShaderEffect {
             anchors.fill: parent
-            visible: root.progress < 1 || !(live.visible || sceneWall.covers)
+            visible: root.transitionActive
             property var fromTex: fromSrc
             property var toTex: toSrc
             property real progress: root.progress
@@ -301,6 +308,8 @@ Item {
             picture: toSrc
             allowed: root.progress >= 1 && !anim.running
             levels: hearing.item ? hearing.item.levels : []
+            onVisibleChanged: if (visible)
+                toSrc.scheduleUpdate()
         }
         // a layered scene (widgets/SceneWall: parallax, wind, frames) over its still once the
         // transition is over; still under Motion.still, with the stream's effects off, and on a

@@ -440,6 +440,8 @@ Item {
                 win.sessionMarked = false;
                 win.query = "";
                 searchInput.text = "";
+                if ("mobileTextInput" in Shell && Shell.mobileTextInput === searchInput)
+                    Shell.mobileTextInput = null;
             } else
                 win.opened();
         }
@@ -461,7 +463,8 @@ Item {
         Config.flush();
         sessionStep = Config.lastStep;
         sessionMarked = true;
-        Qt.callLater(focusSearch);
+        if (!Boolean(Shell.mobile))
+            Qt.callLater(focusSearch);
     }
     function goLoc(l) {
         const [p, sub] = l.split("|");
@@ -653,6 +656,7 @@ Item {
         sel = 0;
         return true;
     }
+    signal pageChosen
     function openResult(r) {
         if (!r)
             return;
@@ -669,6 +673,7 @@ Item {
             win.settingsNav.settingsPage = r.page;
         if (r.kind === "page")
             win.settingsNav.settingsSub = "";
+        pageChosen();
     }
     // the found setting: on the page (a visible one) or anywhere in it (`any`)
     function findItem(item, r, any) {
@@ -931,7 +936,7 @@ Item {
         title: "angelOS · " + (win.currentPage ? win.currentPage.label : I18n.t("Настройки", "Settings"))
         icon: win.atHome ? "gear" : win.currentPage ? win.currentPage.icon : "gear"
         minimizable: false
-        maximizable: true
+        maximizable: !Boolean(Shell.mobile)
         onCloseClicked: win.settingsNav.settingsOpen = false
         onMaximizeClicked: if (win.hostWindow)
             win.hostWindow.maximized = !win.hostWindow.maximized
@@ -946,6 +951,7 @@ Item {
 
         // resize grip
         PxIcon {
+            visible: !Boolean(Shell.mobile)
             anchors.right: parent.right
             anchors.bottom: parent.bottom
             anchors.margins: -Theme.u * 3
@@ -1132,6 +1138,8 @@ Item {
                 cursorShape: Qt.IBeamCursor
                 onPressed: m => {
                     win.historyAsked = true;
+                    if ("mobileTextInput" in Shell)
+                        Shell.mobileTextInput = searchInput;
                     m.accepted = false;
                 }
             }

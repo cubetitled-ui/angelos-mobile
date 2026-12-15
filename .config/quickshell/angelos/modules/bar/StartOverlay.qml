@@ -32,7 +32,7 @@ Variants {
         readonly property bool hellish: Angel.demon && Config.y2k.hellStart === "hell"
         readonly property bool hellSkin: Angel.demon && Config.y2k.hellStart === "skin"
         // the Golden Gate skin: its own Spotlight (modules/mac/MacSpotlight)
-        readonly property string style: hellish ? "hell" : Serp.on ? "serp" : GoldenGate.on ? "mac" : StartPrefs.current  // serp-skin
+        readonly property string style: hellish ? "hell" : Serp.on ? "serp" : GoldenGate.on ? "mac" : (Boolean(Shell.mobile) && StartPrefs.current !== "xmb" ? "fullscreen" : StartPrefs.current)  // serp-skin
         readonly property bool full: style === "fullscreen" || style === "xmb"
         readonly property bool spot: style === "spotlight" || style === "mac" || style === "serp"  // serp-skin
         property bool shown: false
@@ -210,7 +210,8 @@ Variants {
             // the room the look has on this screen: a look taller than that (big fonts, a big art
             // pixel, its own Scale, a small or 2× screen) fits itself in (`room` of the looks: fewer
             // rows, a scrolling list) instead of running off the screen
-            readonly property real room: win.full ? win.height : win.spot ? win.height * 0.75 : win.side ? win.height - Theme.u * 8 : win.above ? win.button.y - Theme.u * 4 : win.height - win.button.y - win.button.height - Theme.u * 4
+            readonly property bool mobile: Boolean(Shell.mobile) || win.width <= 600
+            readonly property real room: win.full ? win.height : win.spot ? win.height * (mobile ? 0.65 : 0.75) : mobile ? win.height - 96 : win.side ? win.height - Theme.u * 8 : win.above ? win.button.y - Theme.u * 4 : win.height - win.button.y - win.button.height - Theme.u * 4
             Binding {
                 target: body.item
                 property: "room"
@@ -224,7 +225,7 @@ Variants {
             readonly property string align: win.spot ? "center" : Config.bar.startAlign && Config.bar.startAlign !== "auto" ? Config.bar.startAlign : win.style === "win11" ? "center" : "button"
             readonly property real edge: Theme.u * 4
             readonly property real sideX: win.side === "left" ? win.button.x + win.button.width + Theme.u * 4 : win.button.x - width - Theme.u * 4
-            x: Math.round(win.full ? 0 : win.side && !win.spot && (align === "button" || align === "center") ? sideX : align === "center" ? (win.width - width) / 2 : align === "left" ? edge : align === "right" ? win.width - width - edge : Math.max(Theme.u * 2, Math.min(win.width - width - Theme.u * 2, win.button.x)))
+            x: Math.round(win.full ? 0 : Math.max(Theme.u * 2, Math.min(win.width - width - Theme.u * 2, win.side && !win.spot && (align === "button" || align === "center") ? sideX : align === "center" ? (win.width - width) / 2 : align === "left" ? edge : align === "right" ? win.width - width - edge : win.button.x)))
             // win11 (and anything over a centred taskbar) slides up like Windows 11;
             // Fine-tune → Animation can make any of them fade, slide or zoom instead
             readonly property string kind: win.prefs.animKind || "auto"

@@ -14,6 +14,7 @@ PanelWindow {
 
     property string kind: "volume"
     property bool shown: false
+    readonly property bool mobile: Boolean(Shell.mobile) || (!!screen && screen.width <= 600)
     readonly property string pos: Config.osd.position || "bottom-center"
     readonly property bool compactLayout: kind === "layout" || kind === "flag" || kind === "hint"
     // the meter: volume, mic, the backlight, the keyboard's light (0…1)
@@ -37,10 +38,10 @@ PanelWindow {
     anchors.bottom: Place.bottom(pos)
     anchors.left: Place.left(pos)
     anchors.right: Place.right(pos)
-    margins.top: Theme.u * 6
-    margins.bottom: Theme.u * 6
-    margins.left: Theme.u * 6
-    margins.right: Theme.u * 6
+    margins.top: mobile ? 34 : Theme.u * 6
+    margins.bottom: mobile ? 56 : Theme.u * 6
+    margins.left: mobile ? Theme.u * 4 : Theme.u * 6
+    margins.right: mobile ? Theme.u * 4 : Theme.u * 6
     implicitWidth: box.width + Theme.u * 3
     implicitHeight: box.height + Theme.u * 3
     // respect the bar's exclusive zone, but don't reserve space ourselves
@@ -133,7 +134,9 @@ PanelWindow {
 
     PxBox {
         id: box
-        width: (win.kind === "hint" ? hint.implicitWidth : row.implicitWidth) + Theme.u * (win.compactLayout ? 10 : 14)
+        readonly property real maxBoxWidth: win.mobile && win.screen ? Math.max(Theme.u * 60, win.screen.width - Theme.u * 8) : 100000
+        readonly property real naturalWidth: (win.kind === "hint" ? hint.implicitWidth : row.implicitWidth) + Theme.u * (win.compactLayout ? 10 : 14)
+        width: Math.min(naturalWidth, maxBoxWidth)
         height: win.kind === "hint" ? hint.implicitHeight + Theme.u * 10 : win.compactLayout ? Theme.u * 15 : Theme.u * 17
         color: Theme.panel
         shadow: Config.appearance.shadows
@@ -155,23 +158,29 @@ PanelWindow {
             id: hint
             visible: win.kind === "hint"
             anchors.centerIn: parent
+            width: Math.min(implicitWidth, box.maxBoxWidth - Theme.u * 10)
             spacing: Theme.u * 2
             Row {
+                width: parent.width
                 spacing: Theme.u * 4
                 PxIcon {
                     anchors.verticalCenter: parent.verticalCenter
                     name: "layers"
                 }
                 PxText {
+                    width: parent.width - Theme.u * 16
                     anchors.verticalCenter: parent.verticalCenter
                     text: I18n.t("Desktop: окна как в обычной системе", "Desktop: windows as on a usual system")
                     font.bold: true
+                    wrapMode: Text.Wrap
                 }
             }
             Repeater {
                 model: [I18n.t("Mod+Ctrl+Shift+M — назад в Ленту", "Mod+Ctrl+Shift+M — back to the Strip"), I18n.t("Mod+← → — половина экрана, ↑ — во весь, ↓ — свернуть", "Mod+← → — half the screen, ↑ — all of it, ↓ — minimize"), I18n.t("Mod+D — показать рабочий стол, Mod+W — все окна и столы", "Mod+D — show the desktop, Mod+W — all windows and desks"), I18n.t("потряси окно за заголовок — остальные свернутся", "shake a window by its title — the rest minimize"), I18n.t("колесо по заголовку — шторка, Alt+Пробел — меню окна", "the wheel over a title — roll it up, Alt+Space — the window's menu")]
                 PxText {
                     required property string modelData
+                    width: parent.width
+                    wrapMode: Text.Wrap
                     text: modelData
                     dim: true
                 }
@@ -185,10 +194,12 @@ PanelWindow {
             spacing: Theme.u * 4
 
             PxIcon {
+                id: osdIco
                 anchors.verticalCenter: parent.verticalCenter
                 name: win.kind === "flag" ? win.flagIcon : win.kind === "brightness" ? "sun" : win.kind === "kbd" ? "keyboard" : win.kind === "mic" ? (Audio.micMuted ? "micMute" : "mic") : win.kind === "layout" ? "keyboard" : (Audio.muted ? "speakerMute" : "speaker")
             }
             PxHearts {
+                id: osdHearts
                 visible: !win.compactLayout
                 anchors.verticalCenter: parent.verticalCenter
                 count: 10
@@ -198,6 +209,8 @@ PanelWindow {
             }
             PxText {
                 anchors.verticalCenter: parent.verticalCenter
+                width: Math.min(implicitWidth, Math.max(Theme.u * 12, box.maxBoxWidth - Theme.u * 16 - osdIco.width - (osdHearts.visible ? osdHearts.width + parent.spacing : 0) - parent.spacing))
+                elide: Text.ElideRight
                 text: win.kind === "flag" ? win.flagText : win.kind === "brightness" || win.kind === "kbd" ? Math.round(win.meter * 100) + "%" : win.kind === "layout" ? Niri.layoutShort : win.kind === "mic" ? (Audio.micMuted ? I18n.t("выкл", "off") : Math.round(Audio.micVolume * 100) + "%") : (Audio.muted ? I18n.t("тихо", "Quiet") : Math.round(Audio.volume * 100) + "%")
                 font.bold: win.compactLayout
             }

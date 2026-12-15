@@ -18,17 +18,21 @@ PanelWindow {
     screen: Notifs.popupTarget
     // over the first-run wizard nothing pops up (they wait in the history)
     visible: Notifs.popups.length > 0 && !Shell.setupLocked
-    readonly property string pos: Serp.on ? Serp.cfg.notifPosition : Config.notifications.position || "top-right"  // serp-skin
+    readonly property bool mobile: Boolean(Shell.mobile) || (!!screen && screen.width <= 600)
+    readonly property string pos: mobile ? "top-center" : (Serp.on ? Serp.cfg.notifPosition : Config.notifications.position || "top-right")  // serp-skin
     anchors.top: Place.top(pos)
     anchors.bottom: Place.bottom(pos)
     anchors.left: Place.left(pos)
     anchors.right: Place.right(pos)
     readonly property bool mac: GoldenGate.on
-    margins.top: mac ? GoldenGate.px(8) : Theme.u * 4
-    margins.bottom: mac ? GoldenGate.px(8) : Theme.u * 4
-    margins.left: mac ? GoldenGate.px(10) : Theme.u * 4
-    margins.right: mac ? GoldenGate.px(10) : Theme.u * 4
-    implicitWidth: mac ? GoldenGate.px(356) + GoldenGate.px(12) : Theme.u * 175
+    margins.top: mobile ? 34 : mac ? GoldenGate.px(8) : Theme.u * 4
+    margins.bottom: mobile ? 56 : mac ? GoldenGate.px(8) : Theme.u * 4
+    margins.left: mobile ? Theme.u * 3 : mac ? GoldenGate.px(10) : Theme.u * 4
+    margins.right: mobile ? Theme.u * 3 : mac ? GoldenGate.px(10) : Theme.u * 4
+    implicitWidth: {
+        const base = mac ? GoldenGate.px(356) + GoldenGate.px(12) : Theme.u * 175;
+        return mobile && screen ? Math.min(base, screen.width - Theme.u * 6) : base;
+    }
     implicitHeight: Math.max(1, col.implicitHeight + (mac ? GoldenGate.px(40) : Theme.u * 3))
     exclusionMode: ExclusionMode.Normal
     exclusiveZone: 0

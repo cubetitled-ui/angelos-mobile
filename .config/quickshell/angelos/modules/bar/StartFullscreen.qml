@@ -28,17 +28,21 @@ Item {
     readonly property int iu: prefs.iu
     readonly property int pad: px(12)               // THE inset from the screen's edges (the user, the dock)
     readonly property int line: Math.max(1, Math.floor(iu / 2))
+    readonly property bool mobile: Boolean(Shell.mobile) || width <= 600
+    readonly property int topReserve: mobile ? 32 : 0
+    readonly property int bottomReserve: mobile ? 52 : 0
     // the grid: whole-pixel tiles and cells; a page's leftover pixels go to its sides
-    readonly property int tile: iu * Math.round(46 * prefs.icons)
+    readonly property int baseTile: iu * Math.round(46 * prefs.icons)
+    readonly property int colGap: mobile ? Math.max(8, px(3)) : px(4)
+    readonly property int rowGap: mobile ? Math.max(8, px(4)) : px(6)
+    readonly property int tile: mobile ? Math.max(iu * 20, Math.min(baseTile, Math.floor((width - px(16) - colGap * 3) / 4 / iu) * iu)) : baseTile
     readonly property int tileH: tile + px(10)      // with the label under it
-    readonly property int colGap: px(4)
-    readonly property int rowGap: px(6)
     readonly property int cellW: tile + colGap
     readonly property int cellH: tileH + rowGap
-    readonly property int autoColumns: Math.max(3, Math.min(8, Math.floor((width - px(40)) / cellW)))
-    readonly property int autoRows: Math.max(2, Math.min(5, Math.floor((height - px(150)) / cellH)))
-    readonly property int columns: prefs.columns > 0 ? Math.min(prefs.columns, Math.max(2, Math.floor((width - px(20)) / cellW))) : autoColumns
-    readonly property int rows: prefs.rows > 0 ? Math.min(prefs.rows, Math.max(1, Math.floor((height - px(120)) / cellH))) : autoRows
+    readonly property int autoColumns: mobile ? 4 : Math.max(3, Math.min(8, Math.floor((width - px(40)) / cellW)))
+    readonly property int autoRows: Math.max(2, Math.min(5, Math.floor((height - topReserve - bottomReserve - (mobile ? px(170) : px(150))) / cellH)))
+    readonly property int columns: mobile ? 4 : (prefs.columns > 0 ? Math.min(prefs.columns, Math.max(2, Math.floor((width - px(20)) / cellW))) : autoColumns)
+    readonly property int rows: prefs.rows > 0 ? Math.min(prefs.rows, Math.max(1, Math.floor((height - topReserve - bottomReserve - px(120)) / cellH))) : autoRows
     readonly property int perPage: columns * rows
     readonly property var list: query.trim() !== "" ? StartApps.search(query).slice(0, perPage) : StartPrefs.sorted("fullscreen", StartApps.apps)
     // like Spotlight: the sum and matching settings above the apps; Enter opens the best match
@@ -66,8 +70,11 @@ Item {
         }
     }
     readonly property int pageCount: Math.max(1, Math.ceil(list.length / perPage))
-    readonly property var dock: prefs.pinned ? StartApps.pinned.slice(0, Math.min(7, columns)) : []
+    readonly property var dock: prefs.pinned ? StartApps.pinned.slice(0, mobile ? 4 : Math.min(7, columns)) : []
     readonly property int page: pages.currentIndex
+
+    Component.onDestruction: if ("mobileTextInput" in Shell && Shell.mobileTextInput === field)
+        Shell.mobileTextInput = null
 
     function setQuery(t) {
         field.text = t;
@@ -78,6 +85,8 @@ Item {
         current = -1;
         query = "";
         field.text = "";
+        if ("mobileTextInput" in Shell && Shell.mobileTextInput === field)
+            Shell.mobileTextInput = null;
         pages.positionViewAtIndex(0, ListView.Beginning);
         pages.currentIndex = 0;
     }
@@ -250,7 +259,7 @@ Item {
     Column {
         id: top
         x: Math.floor((root.width - width) / 2)
-        y: root.px(18) - Math.round((1 - root.reveal) * root.px(16))
+        y: (root.mobile ? root.topReserve + (corner.visible && (root.prefs.user || root.prefs.power) ? corner.height + root.px(4) : root.px(6)) : root.px(18)) - Math.round((1 - root.reveal) * root.px(16))
         opacity: root.reveal
         spacing: root.px(3)
         PxText {
@@ -258,7 +267,7 @@ Item {
             visible: root.prefs.clock
             anchors.horizontalCenter: parent.horizontalCenter
             kind: "big"
-            font.pixelSize: Theme.sizeBig * 2
+            font.pixelSize: root.mobile ? Math.round(Theme.sizeBig * 1.6) : Theme.sizeBig * 2
             color: "#ffffff"
             style: Text.Outline
             styleColor: Qt.alpha("#000000", 0.35)
@@ -274,33 +283,71 @@ Item {
             width: 1
             height: root.px(4)
         }
-        PxField {
-            id: field
+        Row {
+            id: searchRow
             visible: root.prefs.search
-            keepFocus: true
-            x: Math.floor((parent.width - width) / 2)
-            width: Math.min(root.width - root.px(40), root.px(170))
-            height: Math.ceil(implicitHeight)
-            icon: "search"
-            placeholder: Config.launcher.settings !== false ? I18n.t("Поиск: приложения, настройки, 2+2", "Search: apps, settings, 2+2") : I18n.t("Поиск", "Search")
-            onEdited: {
-                root.query = text;
-                root.current = -1;
-                pages.currentIndex = 0;
+            anchors.horizontalCenter: parent.horizontalCenter
+            spacing: root.px(3)
+            readonly property real totalW: root.mobile ? Math.min(root.width - root.px(16), 448) : Math.min(root.width - root.px(40), root.px(170))
+            PxField {
+                id: field
+                keepFocus: !root.mobile
+                width: searchRow.totalW - (kbdBtn.visible ? kbdBtn.width + searchRow.spacing : 0)
+                height: root.mobile ? Math.max(40, Math.ceil(implicitHeight)) : Math.ceil(implicitHeight)
+                icon: "search"
+                placeholder: Config.launcher.settings !== false ? I18n.t("Поиск: приложения, настройки, 2+2", "Search: apps, settings, 2+2") : I18n.t("Поиск", "Search")
+                onEdited: {
+                    root.query = text;
+                    root.current = -1;
+                    pages.currentIndex = 0;
+                }
+                onAccepted: {
+                    if (root.current < 0 && root.hits.length)
+                        root.activate(root.hits[0]);
+                    else if (root.list.length)
+                        root.run(root.list[Math.max(0, root.current)]);
+                }
+                onKeyPressed: e => root.nav(e)
+                MouseArea {
+                    anchors.fill: parent
+                    z: 10
+                    cursorShape: Qt.IBeamCursor
+                    onPressed: m => {
+                        if ("mobileTextInput" in Shell)
+                            Shell.mobileTextInput = field;
+                        m.accepted = false;
+                    }
+                }
+                Connections {
+                    target: field.input
+                    function onActiveFocusChanged() {
+                        if (field.input.activeFocus && "mobileTextInput" in Shell)
+                            Shell.mobileTextInput = field;
+                    }
+                }
             }
-            onAccepted: {
-                if (root.current < 0 && root.hits.length)
-                    root.activate(root.hits[0]);
-                else if (root.list.length)
-                    root.run(root.list[Math.max(0, root.current)]);
+            PxButton {
+                id: kbdBtn
+                visible: Boolean(Shell.mobile)
+                width: Math.max(40, height)
+                height: field.height
+                compact: true
+                icon: "keyboard"
+                checked: Boolean(Shell.mobileKeyboardOpen)
+                onClicked: {
+                    if ("mobileTextInput" in Shell)
+                        Shell.mobileTextInput = field;
+                    field.focusField();
+                    if ("mobileKeyboardOpen" in Shell)
+                        Shell.mobileKeyboardOpen = !Shell.mobileKeyboardOpen;
+                }
             }
-            onKeyPressed: e => root.nav(e)
         }
         // the calculator and settings found
         Column {
             visible: root.extras.length > 0
             x: Math.floor((parent.width - width) / 2)
-            width: field.width
+            width: searchRow.totalW
             spacing: root.px(2)
             Repeater {
                 model: root.extras
@@ -371,6 +418,8 @@ Item {
         anchors.bottom: dots.top
         anchors.bottomMargin: root.px(4)
         width: parent.width
+        interactive: true
+        flickableDirection: Flickable.HorizontalFlick
         orientation: ListView.Horizontal
         snapMode: ListView.SnapOneItem
         highlightRangeMode: ListView.StrictlyEnforceRange
@@ -437,8 +486,8 @@ Item {
     // the user and power, top left (Fine-tune → Sections)
     Row {
         id: corner
-        x: root.pad
-        y: root.pad - Math.round((1 - root.reveal) * root.px(16))
+        x: root.mobile ? root.px(8) : root.pad
+        y: root.topReserve + (root.mobile ? root.px(4) : root.pad) - Math.round((1 - root.reveal) * root.px(16))
         opacity: root.reveal
         spacing: root.px(6)
         StartUser {
@@ -463,7 +512,7 @@ Item {
         id: dockBar
         visible: root.dock.length > 0
         x: Math.floor((root.width - width) / 2)
-        y: root.height - root.pad - height + Math.round((1 - root.reveal) * root.px(30))
+        y: root.height - root.bottomReserve - (root.mobile ? root.px(6) : root.pad) - height + Math.round((1 - root.reveal) * root.px(30))
         width: dockRow.width + root.px(6) * 2
         height: root.tile + root.px(3) * 2
         radius: root.px(12)

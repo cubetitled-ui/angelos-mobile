@@ -23,14 +23,19 @@ Item {
     readonly property alias resultsSlot: resultsSlot
     readonly property alias pageSlot: pageSlot
     readonly property bool sidebarVisible: true
+    readonly property bool mobileStack: width < 680
+    property bool showingPage: false
     readonly property bool narrow: width < Theme.u * 330
     // narrow and not searching: the tiles only
     property bool searchOpen: false
-    readonly property bool rail: narrow && !searchOpen
+    readonly property bool rail: !mobileStack && narrow && !searchOpen
     readonly property real railWidth: Theme.u * 22
-    readonly property real navWidth: rail ? railWidth : narrow ? Math.min(Theme.u * 120, width * 0.6) : Math.min(Theme.u * 120, width * 0.3)
+    readonly property real navWidth: mobileStack ? width : rail ? railWidth : narrow ? Math.min(Theme.u * 120, width * 0.6) : Math.min(Theme.u * 120, width * 0.3)
     readonly property string here: root.view.settingsNav.settingsPage
     readonly property string hereSection: root.view.sectionOf(here)
+
+    Component.onCompleted: if (mobileStack)
+        showingPage = !(here === "main" || here === "home")
 
     Connections {
         target: root.view
@@ -42,12 +47,23 @@ Item {
             if (!root.view.searchFocused && root.view.query.trim() === "")
                 root.searchOpen = false;
         }
+        function onPageChosen() {
+            root.showingPage = true;
+        }
     }
     // a page picked (a result, a tile): the page is what you want to see now
     Connections {
-        target: Shell
+        target: root.view.settingsNav
+        function onSettingsOpenChanged() {
+            if (root.view.settingsNav.settingsOpen) {
+                root.searchOpen = false;
+                root.showingPage = !(root.here === "main" || root.here === "home");
+            }
+        }
         function onSettingsPageChanged() {
             root.searchOpen = false;
+            if (root.here !== "main" && root.here !== "home")
+                root.showingPage = true;
         }
     }
 
@@ -84,6 +100,7 @@ Item {
             return;
         root.view.settingsNav.settingsPage = id;
         root.view.settingsNav.settingsSub = "";
+        root.showingPage = true;
         root.view.focusNav();
     }
 
@@ -92,11 +109,13 @@ Item {
         id: nav
         readonly property int inset: Theme.gap
         z: 2
+        visible: !root.mobileStack || !root.showingPage
         width: root.navWidth
         height: parent.height
 
         // sunken, a hard edge on its right
         Rectangle {
+            visible: !root.mobileStack
             anchors.fill: parent
             anchors.margins: -Theme.u * 2
             anchors.rightMargin: 0
@@ -139,7 +158,7 @@ Item {
             x: root.rail ? Theme.u * 2 : nav.inset
             y: (root.rail ? lens.y + lens.height : searchSlot.y + searchSlot.height) + Theme.gap
             width: parent.width - x * 2
-            height: root.rail ? Theme.fit(20) : Theme.fit(24)
+            height: root.rail ? Theme.fit(20) : root.mobileStack ? Math.max(52, Theme.fit(24)) : Theme.fit(24)
             color: sel ? Theme.mix(Theme.faceAlt, Theme.accent, 0.22) : youMouse.containsMouse ? Theme.mix(Theme.faceAlt, Theme.accent, 0.1) : Theme.faceAlt
             PxBox {
                 id: face
@@ -223,7 +242,7 @@ Item {
 
                         Rectangle {
                             width: parent.width
-                            height: Theme.fit(16)
+                            height: root.mobileStack ? Math.max(44, Theme.fit(18)) : Theme.fit(16)
                             color: cat.open && !cat.tree ? Theme.mix(Theme.face, Theme.accent, 0.2) : catMouse.containsMouse ? Theme.mix(Theme.face, Theme.accent, 0.1) : "transparent"
                             border.width: cat.open && root.view.navActive ? Math.max(1, Theme.u / 2) : 0
                             border.color: Theme.accent
@@ -239,7 +258,7 @@ Item {
                                 }
                                 PxText {
                                     visible: !root.rail
-                                    width: cat.width - Theme.u * 20 - (catStar.visible ? catStar.width + Theme.u * 4 : 0)
+                                    width: cat.width - Theme.u * (root.mobileStack ? 26 : 20) - (catStar.visible ? catStar.width + Theme.u * 4 : 0)
                                     anchors.verticalCenter: parent.verticalCenter
                                     elide: Text.ElideRight
                                     text: cat.modelData.label
@@ -247,11 +266,20 @@ Item {
                                     color: cat.open ? Theme.accent : Theme.text
                                 }
                             }
+                            PxText {
+                                visible: root.mobileStack
+                                anchors.right: parent.right
+                                anchors.rightMargin: Theme.u * 4
+                                anchors.verticalCenter: parent.verticalCenter
+                                text: "›"
+                                kind: "title"
+                                dim: true
+                            }
                             // something new in it (services/SettingsNews); on the rail, on the tile's corner
                             NewStar {
                                 id: catStar
                                 visible: SettingsNews.sectionNew(cat.modelData)
-                                x: root.rail ? (parent.width + Theme.u * 9) / 2 - width / 2 : parent.width - width - Theme.u * 3
+                                x: root.rail ? (parent.width + Theme.u * 9) / 2 - width / 2 : parent.width - width - Theme.u * (root.mobileStack ? 10 : 3)
                                 y: root.rail ? Theme.u : (parent.height - height) / 2
                             }
                             MouseArea {
@@ -264,13 +292,14 @@ Item {
                                     if (root.view.clickedNew(mouse, root.view.sectionTarget(cat.modelData)))
                                         return;
                                     root.view.openSection(cat.modelData);
+                                    root.showingPage = true;
                                     root.view.focusNav();
                                 }
                             }
                         }
                         // the open category's pages; the one open filled in the accent, ▶ before it
                         Repeater {
-                            model: cat.tree ? cat.modelData.pages : []
+                            model: !root.mobileStack && cat.tree ? cat.modelData.pages : []
                             Item {
                                 id: sub
                                 required property string modelData
@@ -331,9 +360,10 @@ Item {
     // ---- the right side: the title plate, then the page ----
     Item {
         id: main
+        visible: !root.mobileStack || root.showingPage
         // the page keeps its place when the search opens over it
         anchors.left: parent.left
-        anchors.leftMargin: (root.narrow ? root.railWidth : root.navWidth) + Theme.u * 6
+        anchors.leftMargin: root.mobileStack ? 0 : (root.narrow ? root.railWidth : root.navWidth) + Theme.u * 6
         anchors.right: parent.right
         height: parent.height
 
@@ -344,11 +374,27 @@ Item {
             id: header
             x: Theme.gap
             width: parent.width - x * 2
-            height: Math.max(badge.height, titles.implicitHeight, undo.height) + Theme.gap
+            height: Math.max(backBtn.visible ? backBtn.height : 0, badge.height, titles.implicitHeight, undo.height) + Theme.gap
+            PxButton {
+                id: backBtn
+                visible: root.mobileStack && root.showingPage
+                anchors.left: parent.left
+                anchors.verticalCenter: parent.verticalCenter
+                height: Math.max(38, implicitHeight)
+                compact: true
+                icon: "arrowLeft"
+                text: I18n.t("Назад", "Back")
+                onClicked: {
+                    if (!root.view.goUp())
+                        root.showingPage = false;
+                }
+            }
             SettingsTile {
                 id: badge
+                anchors.left: backBtn.visible ? backBtn.right : parent.left
+                anchors.leftMargin: backBtn.visible ? Theme.gap : 0
                 anchors.verticalCenter: parent.verticalCenter
-                size: Theme.u * 20
+                size: root.mobileStack ? Theme.u * 14 : Theme.u * 20
                 iconFill: 0.62
                 icon: main.entry ? main.entry.icon || "gear" : "gear"
                 tint: root.hereSection === "account" ? Theme.accent : String(root.here).startsWith("cat:") ? (root.view.navSectionOf(root.here) || {}).tint || Theme.accent : root.view.tintOf(root.view.currentId)
@@ -357,7 +403,7 @@ Item {
                 id: titles
                 anchors.left: badge.right
                 anchors.leftMargin: Theme.gap
-                anchors.right: undo.visible ? undo.left : newWin.left
+                anchors.right: undo.visible ? undo.left : newWin.visible ? newWin.left : parent.right
                 anchors.rightMargin: Theme.gap
                 anchors.verticalCenter: parent.verticalCenter
                 // the earlier crumbs, each a click back up
@@ -386,7 +432,7 @@ Item {
                     width: parent.width
                     elide: Text.ElideRight
                     text: main.crumbs.length ? main.crumbs[main.crumbs.length - 1] : ""
-                    kind: "big"
+                    kind: root.mobileStack ? "title" : "big"
                     font.bold: true
                 }
             }
@@ -394,8 +440,8 @@ Item {
             PxButton {
                 id: undo
                 visible: Config.canUndo
-                anchors.right: newWin.left
-                anchors.rightMargin: Theme.gap
+                anchors.right: newWin.visible ? newWin.left : parent.right
+                anchors.rightMargin: newWin.visible ? Theme.gap : 0
                 maxWidth: Math.max(1, header.width / 3)
                 anchors.verticalCenter: parent.verticalCenter
                 compact: true
@@ -406,6 +452,7 @@ Item {
             // this page in one more window (Ctrl+N; a middle click on a category does the same)
             PxButton {
                 id: newWin
+                visible: !root.mobileStack
                 anchors.right: parent.right
                 anchors.verticalCenter: parent.verticalCenter
                 compact: true
