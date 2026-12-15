@@ -60,8 +60,8 @@ if [[ ! -f "$SIM/config/angelos/settings.json" ]]; then
     "transition": "mosaic-dither"
   },
   "setup": {
-    "done": true,
-    "introSeen": true
+    "complete": true,
+    "introSeen": 999
   },
   "y2k": {
     "bootScreen": false,
@@ -80,7 +80,6 @@ export XDG_STATE_HOME="$SIM/state"
 export XDG_CACHE_HOME="$SIM/cache"
 export ANGELOS_MOBILE=1
 export ANGELOS_SETTINGS_WARM=0
-export QSG_RENDER_LOOP=basic
 export MALLOC_CONF="narenas:2,dirty_decay_ms:1000,background_thread:true"
 export QT_WAYLAND_DISABLE_WINDOWDECORATION=1
 export QT_QPA_PLATFORMTHEME=gtk3
@@ -93,7 +92,6 @@ export NIRI_SOCKET=\$NIRI_SOCKET
 EOF
   export ANGELOS_MOBILE=1
   export ANGELOS_SETTINGS_WARM=0
-  export QSG_RENDER_LOOP=basic
   export XDG_CONFIG_HOME='$SIM/config'
   export XDG_STATE_HOME='$SIM/state'
   export XDG_CACHE_HOME='$SIM/cache'

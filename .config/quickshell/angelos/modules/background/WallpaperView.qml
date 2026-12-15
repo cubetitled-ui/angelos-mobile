@@ -223,7 +223,7 @@ Item {
         id: toSrc
         textureSize: Qt.size(Math.ceil(root.width * root.dpr), Math.ceil(root.height * root.dpr))
         sourceItem: toImg
-        hideSource: !root.staticImgVisible
+        hideSource: false
         live: root.transitionActive || live.visible
         visible: false
     }

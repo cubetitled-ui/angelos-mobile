@@ -2,6 +2,10 @@
 
 prefer-no-csd
 
+hotkey-overlay {
+    skip-at-startup
+}
+
 input {
     keyboard {
         xkb {
@@ -15,6 +19,7 @@ input {
 }
 
 layout {
+    background-color "transparent"
     gaps 4
     center-focused-column "never"
     default-column-width { proportion 1.0; }
@@ -43,8 +48,8 @@ debug {
 }
 
 binds {
-    Mod+Return { spawn "foot"; }
-    Mod+T { spawn "foot"; }
+    Mod+Return { spawn "kitty"; }
+    Mod+T { spawn "kitty"; }
     Mod+Q { close-window; }
     Mod+O { mobile-overview; }
     Mod+H { mobile-home; }

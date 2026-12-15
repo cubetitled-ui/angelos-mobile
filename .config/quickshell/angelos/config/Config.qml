@@ -11,11 +11,11 @@ Singleton {
     id: root
 
     readonly property string home: Quickshell.env("HOME")
-    readonly property string dir: home + "/.config/angelos"
+    readonly property string dir: (Quickshell.env("XDG_CONFIG_HOME") || (home + "/.config")) + "/angelos"
     readonly property string pluginsDir: dir + "/plugins"
     readonly property string templatesDir: dir + "/templates"
-    readonly property string stateDir: home + "/.local/state/angelos"
-    readonly property string cacheDir: home + "/.cache/angelos"
+    readonly property string stateDir: (Quickshell.env("XDG_STATE_HOME") || (home + "/.local/state")) + "/angelos"
+    readonly property string cacheDir: (Quickshell.env("XDG_CACHE_HOME") || (home + "/.cache")) + "/angelos"
 
     property bool newConfig: false
     // a second process that only reads the settings (the screenshot overlay's, services/CircleHost):

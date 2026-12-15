@@ -143,6 +143,14 @@ Singleton {
         sessionConfirm = "";
     }
 
+    function _closeMobileOverlays() {
+        mobileKeyboardOpen = false;
+        mobileShadeOpen = false;
+        closeTransient("");
+        settingsOpen = false;
+        mobileOverviewOpen = false;
+    }
+
     function mobileBack() {
         if (mobileKeyboardOpen) {
             mobileKeyboardOpen = false;
@@ -172,11 +180,7 @@ Singleton {
     }
 
     function mobileHome() {
-        mobileKeyboardOpen = false;
-        mobileShadeOpen = false;
-        closeTransient("");
-        settingsOpen = false;
-        mobileOverviewOpen = false;
+        _closeMobileOverlays();
         if (locked || setupLocked)
             return;
         if (Niri.overviewOpen)
@@ -210,10 +214,22 @@ Singleton {
         }
         function onMobileNav(action) {
             if (action === "home")
-                root.mobileHome();
-            else if (action === "back")
-                root.mobileBack();
-            else if (action === "overview")
+                root._closeMobileOverlays();
+            else if (action === "back") {
+                if (root.mobileKeyboardOpen) {
+                    root.mobileKeyboardOpen = false;
+                } else if (root.mobileShadeOpen) {
+                    root.mobileShadeOpen = false;
+                } else if (root.launcherOpen || root.clipboardOpen || root.sessionOpen || root.startScreen !== "" || PopupManager.active) {
+                    root.closeTransient("");
+                } else if (root.mobileOverviewOpen || Niri.overviewOpen) {
+                    root.mobileOverviewOpen = false;
+                    if (Niri.overviewOpen)
+                        Niri.toggleOverview();
+                } else if (root.settingsOpen) {
+                    root.settingsOpen = false;
+                }
+            } else if (action === "overview")
                 root.mobileOverview();
             else if (action === "shade" && !root.locked && !root.setupLocked) {
                 root.mobileKeyboardOpen = false;

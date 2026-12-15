@@ -7,7 +7,7 @@ import qs.services
 Variants {
     // made only once the settings are read: a window made with the defaults (the strip on) lost
     // the strip-off that came a moment later, and the strip stayed after a restart (#89)
-    model: Shell.desktopHeld || !Config.ready ? [] : Shell.screens.filter(s => Halo.on(s.name))
+    model: Shell.mobile || Shell.desktopHeld || !Config.ready ? [] : Shell.screens.filter(s => Halo.on(s.name))
 
     HaloWindow {}
 }
